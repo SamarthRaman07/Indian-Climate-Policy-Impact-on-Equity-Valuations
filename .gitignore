@@ -5,3 +5,4 @@ __pycache__/
 .mypy_cache/
 .streamlit/secrets.toml
 climate_policy_tracker.db
+data/india-states-current.geojson
