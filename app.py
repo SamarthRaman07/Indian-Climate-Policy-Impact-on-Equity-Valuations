@@ -3,7 +3,6 @@ from __future__ import annotations
 from datetime import date
 from typing import Sequence
 
-import numpy as np
 import pandas as pd
 import streamlit as st
 
@@ -12,8 +11,10 @@ from climate_tracker.analytics import (
     apply_policy_filters,
     build_active_policy_impact_summary,
     build_data_quality_summary,
+    build_map_facility_frame,
     build_policy_impact_table,
     build_sector_risk_summary,
+    build_state_facility_summary,
     build_top_emitters_frame,
     calculate_dashboard_kpis,
     run_projection_model,
@@ -22,7 +23,7 @@ from climate_tracker.analytics import (
 from climate_tracker.charts import (
     build_active_policy_impact_chart,
     build_emissions_ledger_chart,
-    build_india_facility_map,
+    build_india_state_impact_map,
     build_policy_impact_matrix,
 )
 from climate_tracker.config import (
@@ -32,6 +33,7 @@ from climate_tracker.config import (
     DEFAULT_EMISSIONS_YEAR,
     DEFAULT_INCLUDE_SCOPE3_MONTE_CARLO,
     DEFAULT_SHADOW_CARBON_PRICE,
+    INDIA_MAP_CREDITS,
     POLICY_CATEGORY_ORDER,
     POLICY_DESCRIPTIONS,
 )
@@ -83,6 +85,7 @@ def inject_custom_css() -> None:
                 max-width: 96rem;
                 padding-top: 1.5rem;
                 padding-bottom: 2rem;
+                animation: pageFade 420ms ease-out;
             }
 
             [data-testid="stSidebar"] {
@@ -148,6 +151,22 @@ def inject_custom_css() -> None:
                 box-shadow: 0 18px 30px rgba(15, 23, 42, 0.08);
             }
 
+            [data-testid="stDataFrame"],
+            [data-testid="stPlotlyChart"] {
+                background: rgba(255, 255, 255, 0.92);
+                border: 1px solid rgba(15, 23, 42, 0.05);
+                border-radius: 20px;
+                padding: 0.35rem;
+                box-shadow: 0 12px 26px rgba(15, 23, 42, 0.045);
+                transition: transform 180ms ease, box-shadow 220ms ease;
+            }
+
+            [data-testid="stDataFrame"]:hover,
+            [data-testid="stPlotlyChart"]:hover {
+                transform: translateY(-2px);
+                box-shadow: 0 16px 32px rgba(15, 23, 42, 0.07);
+            }
+
             .surface-label {
                 color: #64748b;
                 font-size: 0.74rem;
@@ -199,6 +218,17 @@ def inject_custom_css() -> None:
                 color: #64748b;
                 font-size: 0.88rem;
                 line-height: 1.55;
+            }
+
+            @keyframes pageFade {
+                from {
+                    opacity: 0;
+                    transform: translateY(8px);
+                }
+                to {
+                    opacity: 1;
+                    transform: translateY(0);
+                }
             }
         </style>
         """,
@@ -423,6 +453,7 @@ def render_policy_explainers(
 def render_resources_page(
     emissions_sources_df: pd.DataFrame,
     policies_df: pd.DataFrame,
+    facility_locations_df: pd.DataFrame,
 ) -> None:
     left_col, right_col = st.columns([1.2, 1.0], gap="large")
 
@@ -493,10 +524,35 @@ def render_resources_page(
     st.markdown(
         """
         - Market capitalization is fetched via `yfinance` with offline fallbacks for resilience.
-        - Facility markers use major operating-site names from official company materials; hover labels explicitly show company-level emissions, not plant-level inventories.
+        - Facility markers use major operating-site names from official company materials; hover labels explicitly show linked company-level emissions, not plant-level inventories.
         - Monte Carlo ranges are scenario outputs built on top of reported emissions and do not overwrite the underlying official disclosures.
         """
     )
+    credit_col, facility_col = st.columns([0.9, 1.1], gap="large")
+    with credit_col:
+        st.markdown("### Map Boundary Credits")
+        st.dataframe(
+            pd.DataFrame(INDIA_MAP_CREDITS),
+            use_container_width=True,
+            hide_index=True,
+            column_config={"URL": st.column_config.LinkColumn("URL")},
+        )
+    with facility_col:
+        st.markdown("### Facility Location Sources")
+        st.dataframe(
+            facility_locations_df[
+                ["Ticker", "Facility_Name", "State", "Site_Type", "Source_Name", "Source_URL"]
+            ].rename(
+                columns={
+                    "Facility_Name": "Facility",
+                    "Source_Name": "Source",
+                    "Source_URL": "URL",
+                }
+            ),
+            use_container_width=True,
+            hide_index=True,
+            column_config={"URL": st.column_config.LinkColumn("URL")},
+        )
 
 
 def render_how_to_use() -> None:
@@ -549,6 +605,16 @@ def render_how_to_use() -> None:
         - `Modeled Cost Signal` in the policy engine is not a statutory tax unless the source explicitly says so; it is a scenario coefficient tied to an official policy.
         - `P10 / P50 / P90` values are Monte Carlo scenario bands around the five-year impact, not alternative historical disclosures.
         - Facility markers are mapped to major operating-site cities while the hover box shows company-wide reported emissions for the matching reporting year.
+        """
+    )
+    st.markdown("### How the Monte Carlo simulation works")
+    st.markdown(
+        """
+        - The simulator starts with official Scope 1 and Scope 2 disclosures as fixed inputs. Those reported values are never randomized or overwritten.
+        - For each company, the model runs hundreds of scenarios and samples uncertainty around grid pass-through and supply-chain cost factors using sector-specific distributions.
+        - If you turn on `Monte Carlo Scope 3 estimates`, only companies missing a reported Scope 3 value receive a probabilistic Scope 3 range based on sector multipliers applied to Scope 1 plus Scope 2.
+        - Each run produces a five-year INR impact. The app then summarizes the distribution with `P10`, `P50`, and `P90`, which you can read as a downside-light, median, and downside-heavier scenario band.
+        - Monte Carlo improves scenario realism; it does not convert unverified data into verified data. The resources page still shows which underlying emissions are officially disclosed.
         """
     )
 
@@ -682,6 +748,14 @@ def main() -> None:
             include_probabilistic_scope3=include_probabilistic_scope3,
         )
         data_quality_df = build_data_quality_summary(projection_df)
+        filtered_facility_locations_df = facility_locations_df[
+            facility_locations_df["Ticker"].isin(projection_df["Ticker"].unique())
+        ].copy()
+        map_df = build_map_facility_frame(
+            facility_locations_df=filtered_facility_locations_df,
+            projection_df=projection_df,
+        )
+        state_summary_df = build_state_facility_summary(map_df)
     except Exception:
         st.error("The source-backed scenario engine could not complete this run.")
         st.info("Try adjusting the filters or reseeding the database.")
@@ -944,65 +1018,112 @@ def main() -> None:
         render_policy_explainers(active_policies_df, policy_impact_df)
 
     with map_tab:
-        map_df = facility_locations_df.merge(
-            projection_df[
-                [
-                    "Ticker",
-                    "Company_Name",
-                    "Sector",
-                    "Total_Emissions_MTCO2e",
-                    "Reporting_Period",
-                    "Data_Status",
-                ]
-            ],
-            on="Ticker",
-            how="left",
-        )
-        map_df["Marker_Size"] = np.where(
-            map_df["Total_Emissions_MTCO2e"].fillna(0) > 0,
-            np.clip(map_df["Total_Emissions_MTCO2e"].fillna(0) / 15_000_000, 8, 24),
-            9,
-        )
-        st.markdown("### Major Operations Map")
+        st.markdown("### India Operations & Refinery Map")
         st.caption(
-            "Markers represent major operating sites sourced from official company materials. "
-            "Hover boxes show company-level emissions for the matched reporting year, not plant-level inventories."
+            "The state layer shows mapped facilities and linked company emissions for companies with assets in each state. "
+            "Facility markers use official company location references and city-centroid coordinates."
+        )
+        map_metrics = st.columns(3)
+        map_metrics[0].metric(
+            "Mapped Facilities",
+            f"{int(map_df['Location_ID'].nunique())}" if not map_df.empty else "0",
+            delta=f"{int(map_df['Ticker'].nunique()) if not map_df.empty else 0} companies",
+        )
+        map_metrics[1].metric(
+            "States With Assets",
+            f"{int(state_summary_df['State'].nunique())}" if not state_summary_df.empty else "0",
+            delta="Current filtered universe",
+        )
+        map_metrics[2].metric(
+            "Mapped Refineries",
+            f"{int(state_summary_df['Refinery_Count'].sum())}" if not state_summary_df.empty else "0",
+            delta="Hover any state for details",
         )
         render_plotly_chart(
-            build_india_facility_map(map_df),
-            key="india_facility_map",
+            build_india_state_impact_map(state_summary_df, map_df),
+            key="india_state_impact_map",
         )
-        st.dataframe(
-            map_df[
-                [
-                    "Company_Name",
-                    "Facility_Name",
-                    "City",
-                    "State",
-                    "Site_Type",
-                    "Reporting_Period",
-                    "Total_Emissions_MTCO2e",
-                    "Source_Name",
-                    "Source_URL",
-                ]
-            ].rename(
-                columns={
-                    "Company_Name": "Company",
-                    "Total_Emissions_MTCO2e": "Company Emissions",
-                    "Source_Name": "Facility Source",
-                    "Source_URL": "URL",
-                }
-            ),
-            use_container_width=True,
-            hide_index=True,
-            column_config={
-                "Company Emissions": st.column_config.NumberColumn(format="%.0f"),
-                "URL": st.column_config.LinkColumn("URL"),
-            },
+        state_focus_options = ["All"] + state_summary_df["State"].tolist()
+        selected_map_state = st.selectbox(
+            "Focus state",
+            state_focus_options,
+            index=0,
+        )
+        if selected_map_state == "All":
+            focused_state_df = state_summary_df.copy()
+            focused_facility_df = map_df.copy()
+        else:
+            focused_state_df = state_summary_df[
+                state_summary_df["State"] == selected_map_state
+            ].copy()
+            focused_facility_df = map_df[
+                map_df["State_Normalized"] == selected_map_state
+            ].copy()
+
+        state_left, state_right = st.columns([0.95, 1.45], gap="large")
+        with state_left:
+            st.markdown("### State Summary")
+            st.dataframe(
+                focused_state_df.rename(
+                    columns={
+                        "Tracked_Company_Emissions_MTCO2e": "Linked Company Emissions",
+                        "Mapped_Facilities": "Facilities",
+                        "Mapped_Companies": "Companies",
+                        "Refinery_Count": "Refineries",
+                    }
+                ),
+                use_container_width=True,
+                hide_index=True,
+                column_config={
+                    "Linked Company Emissions": st.column_config.NumberColumn(
+                        format="%.0f"
+                    ),
+                    "Facilities": st.column_config.NumberColumn(format="%d"),
+                    "Companies": st.column_config.NumberColumn(format="%d"),
+                    "Refineries": st.column_config.NumberColumn(format="%d"),
+                },
+            )
+        with state_right:
+            st.markdown("### Facility Inventory")
+            st.dataframe(
+                focused_facility_df[
+                    [
+                        "Company_Name",
+                        "Facility_Name",
+                        "City",
+                        "State_Normalized",
+                        "Site_Type",
+                        "Reporting_Period",
+                        "Total_Emissions_MTCO2e",
+                        "Data_Status",
+                        "Source_Name_Facility",
+                        "Source_URL",
+                    ]
+                ].rename(
+                    columns={
+                        "Company_Name": "Company",
+                        "State_Normalized": "State",
+                        "Total_Emissions_MTCO2e": "Linked Company Emissions",
+                        "Source_Name_Facility": "Facility Source",
+                        "Source_URL": "URL",
+                    }
+                ),
+                use_container_width=True,
+                hide_index=True,
+                column_config={
+                    "Linked Company Emissions": st.column_config.NumberColumn(
+                        format="%.0f"
+                    ),
+                    "URL": st.column_config.LinkColumn("URL"),
+                },
+            )
+        st.caption(
+            "Linked company emissions are company-level reported totals attached to states where mapped assets exist. "
+            "They are not plant-level inventories and should not be read as official state greenhouse-gas inventories."
         )
 
     with resources_tab:
-        render_resources_page(emissions_sources_df, policies_df)
+        render_resources_page(emissions_sources_df, policies_df, facility_locations_df)
 
     with help_tab:
         st.markdown("### How To Use This Website")

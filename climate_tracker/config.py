@@ -5,13 +5,15 @@ from pathlib import Path
 APP_TITLE = "Indian Climate Policy Impact on Equity Valuations"
 APP_SUBTITLE = (
     "Official-source climate disclosures, policy tracking, and scenario-based "
-    "valuation stress testing for Indian listed companies."
+    "valuation stress testing for Indian listed companies, with mapped operating assets."
 )
 BASE_DIR = Path(__file__).resolve().parent.parent
 DB_PATH = BASE_DIR / "climate_policy_tracker.db"
+PRIMARY_INDIA_MAP_PATH = BASE_DIR / "data" / "india-states-ashish.geojson"
+SUPPLEMENTAL_INDIA_MAP_PATH = BASE_DIR / "data" / "india-states-simplified.geojson"
 
 CACHE_TTL_SECONDS = 3600
-SEED_VERSION = 3
+SEED_VERSION = 4
 
 DEFAULT_EMISSIONS_YEAR = 2024
 DEFAULT_SHADOW_CARBON_PRICE = 1_500
@@ -57,7 +59,27 @@ POLICY_CATEGORY_ORDER = ["Regulatory", "Transition", "Financial"]
 DATA_STATUS_ORDER = [
     "Verified - Full Scope 1/2/3",
     "Verified - Scope 1/2 only",
+    "Verified - partial segment coverage",
     "Unavailable - verification pending",
+]
+
+INDIA_STATE_NAME_ALIASES = {
+    "National Capital Territory of Delhi": "Delhi",
+    "Union Territory of Puducherry": "Puducherry",
+    "Orissa": "Odisha",
+    "Uttaranchal": "Uttarakhand",
+    "Andaman and Nicobar Islands": "Andaman and Nicobar",
+}
+
+INDIA_MAP_CREDITS = [
+    {
+        "Label": "India states GeoJSON with Telangana and current state naming",
+        "URL": "https://github.com/ashishmadeti/india/tree/master/state",
+    },
+    {
+        "Label": "Supplemental Ladakh geometry used to complete the map",
+        "URL": "https://github.com/AbhinavSwami28/india-official-geojson",
+    },
 ]
 
 SECTOR_MODEL_ASSUMPTIONS = {

@@ -9,7 +9,9 @@ import streamlit as st
 
 from climate_tracker.config import (
     CACHE_TTL_SECONDS,
+    DATA_STATUS_ORDER,
     DEFAULT_MONTE_CARLO_RUNS,
+    INDIA_STATE_NAME_ALIASES,
     PROJECTION_HORIZON_YEARS,
     SECTOR_MODEL_ASSUMPTIONS,
 )
@@ -17,6 +19,10 @@ from climate_tracker.config import (
 
 def _parse_sector_list(affected_sectors: str) -> set[str]:
     return {sector.strip() for sector in str(affected_sectors).split(",") if sector.strip()}
+
+
+def _normalize_state_name(state_name: str) -> str:
+    return INDIA_STATE_NAME_ALIASES.get(str(state_name), str(state_name))
 
 
 @st.cache_data(ttl=CACHE_TTL_SECONDS, show_spinner=False)
@@ -167,7 +173,11 @@ class EmissionsValuationModel:
                     "Ready - Scope 3 not disclosed",
                 ),
             ),
-            "Unavailable - missing Scope 1/2 disclosure",
+            np.where(
+                prepared_df["Data_Status"].eq("Verified - partial segment coverage"),
+                "Verified source - segment only, not model-ready",
+                "Unavailable - missing Scope 1/2 disclosure",
+            ),
         )
 
         return prepared_df
@@ -691,9 +701,138 @@ def build_active_policy_impact_summary(
 def build_data_quality_summary(projection_df: pd.DataFrame) -> pd.DataFrame:
     if projection_df.empty:
         return pd.DataFrame(columns=["Data_Status", "Companies"])
-    return (
+    summary_df = (
         projection_df.groupby("Data_Status", as_index=False)
         .agg(Companies=("Ticker", "nunique"))
-        .sort_values("Companies", ascending=False)
         .reset_index(drop=True)
     )
+    summary_df["Data_Status"] = pd.Categorical(
+        summary_df["Data_Status"],
+        categories=DATA_STATUS_ORDER,
+        ordered=True,
+    )
+    return summary_df.sort_values(
+        ["Data_Status", "Companies"],
+        ascending=[True, False],
+        na_position="last",
+    ).reset_index(drop=True)
+
+
+@st.cache_data(ttl=CACHE_TTL_SECONDS, show_spinner=False)
+def build_map_facility_frame(
+    facility_locations_df: pd.DataFrame,
+    projection_df: pd.DataFrame,
+) -> pd.DataFrame:
+    if facility_locations_df.empty:
+        return pd.DataFrame()
+
+    projection_columns = [
+        "Ticker",
+        "Company_Name",
+        "Sector",
+        "Total_Emissions_MTCO2e",
+        "Reporting_Period",
+        "Data_Status",
+        "Source_Name",
+        "Financial_Model_Status",
+    ]
+    map_df = facility_locations_df.merge(
+        projection_df[projection_columns],
+        on="Ticker",
+        how="left",
+        suffixes=("_Facility", ""),
+    )
+    map_df["State_Normalized"] = map_df["State"].map(_normalize_state_name)
+    map_df["Marker_Size"] = np.where(
+        map_df["Total_Emissions_MTCO2e"].fillna(0) > 0,
+        np.clip(map_df["Total_Emissions_MTCO2e"].fillna(0) / 15_000_000, 8, 24),
+        9,
+    )
+    return map_df
+
+
+def _summarize_names(values: pd.Series, limit: int = 6) -> str:
+    unique_values = [str(value) for value in values.dropna().astype(str).unique() if str(value)]
+    if not unique_values:
+        return "No mapped facilities"
+    if len(unique_values) <= limit:
+        return "<br>".join(unique_values)
+    remaining = len(unique_values) - limit
+    return "<br>".join(unique_values[:limit]) + f"<br>+{remaining} more"
+
+
+@st.cache_data(ttl=CACHE_TTL_SECONDS, show_spinner=False)
+def build_state_facility_summary(map_df: pd.DataFrame) -> pd.DataFrame:
+    empty_columns = [
+        "State",
+        "Mapped_Facilities",
+        "Mapped_Companies",
+        "Refinery_Count",
+        "Tracked_Company_Emissions_MTCO2e",
+        "Facility_List",
+        "Refinery_List",
+    ]
+    if map_df.empty:
+        return pd.DataFrame(columns=empty_columns)
+
+    state_company_df = (
+        map_df[
+            [
+                "State_Normalized",
+                "Ticker",
+                "Total_Emissions_MTCO2e",
+            ]
+        ]
+        .drop_duplicates(subset=["State_Normalized", "Ticker"])
+        .rename(columns={"State_Normalized": "State"})
+    )
+
+    emissions_by_state = (
+        state_company_df.groupby("State", as_index=False)
+        .agg(
+            Tracked_Company_Emissions_MTCO2e=(
+                "Total_Emissions_MTCO2e",
+                "sum",
+            ),
+        )
+    )
+
+    state_summary_df = (
+        map_df.groupby("State_Normalized", as_index=False)
+        .agg(
+            Mapped_Facilities=("Location_ID", "nunique"),
+            Mapped_Companies=("Ticker", "nunique"),
+            Refinery_Count=(
+                "Site_Type",
+                lambda values: int(
+                    pd.Series(values).astype(str).str.contains("Refinery", case=False).sum()
+                ),
+            ),
+            Facility_List=("Facility_Name", _summarize_names),
+        )
+        .rename(columns={"State_Normalized": "State"})
+    )
+
+    refinery_lookup = (
+        map_df[map_df["Site_Type"].astype(str).str.contains("Refinery", case=False)]
+        .groupby("State_Normalized")["Facility_Name"]
+        .apply(_summarize_names)
+        .to_dict()
+    )
+    state_summary_df["Refinery_List"] = state_summary_df["State"].map(
+        lambda state: refinery_lookup.get(state, "No mapped refineries")
+    )
+
+    state_summary_df = state_summary_df.merge(
+        emissions_by_state,
+        on="State",
+        how="left",
+    )
+    state_summary_df["Tracked_Company_Emissions_MTCO2e"] = state_summary_df[
+        "Tracked_Company_Emissions_MTCO2e"
+    ].fillna(0.0)
+
+    return state_summary_df.sort_values(
+        ["Tracked_Company_Emissions_MTCO2e", "Mapped_Facilities"],
+        ascending=[False, False],
+    ).reset_index(drop=True)
