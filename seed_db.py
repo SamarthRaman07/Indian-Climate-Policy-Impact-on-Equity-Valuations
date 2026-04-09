@@ -1,23 +1,15 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
-import math
-import random
 import sqlite3
 from pathlib import Path
 from typing import Any, Dict, Iterable, List
 
-from climate_tracker.config import (
-    DB_PATH,
-    DEFAULT_EMISSIONS_YEAR,
-    SECTOR_MODEL_ASSUMPTIONS,
-    SEED_VERSION,
-)
+from climate_tracker.config import DB_PATH, DEFAULT_EMISSIONS_YEAR, SEED_VERSION
 
 try:
     import yfinance as yf
-except Exception:  # pragma: no cover - safe fallback when yfinance is unavailable
+except Exception:  # pragma: no cover
     yf = None
 
 
@@ -127,329 +119,408 @@ COMPANY_UNIVERSE = [
 POLICY_LIBRARY = [
     {
         "Policy_ID": 1,
-        "Name": "PAT Scheme Cycle VII",
+        "Name": "PAT Scheme",
         "Year": 2024,
         "Category": "Regulatory",
-        "Carbon_Tax_INR_Per_Ton": 420,
-        "Green_Subsidy_INR_Cr": 0,
+        "Modeled_Cost_Signal_INR_Per_Ton": 250,
+        "Official_Subsidy_Outlay_INR_Cr": 0,
         "Target_Scope": "Scope 1",
         "Affected_Sectors": "Materials,Energy,Utilities,Industrials",
-        "Applicability_Factor": 0.95,
+        "Applicability_Factor": 0.80,
+        "Official_Source_Name": "Bureau of Energy Efficiency",
+        "Official_Source_URL": "https://beeindia.gov.in/en/content/perform-achieve-and-trade",
+        "Summary": "Energy-efficiency trading mechanism for designated consumers.",
+        "Impact_Notes": "The cost signal used in the model is an analyst scenario coefficient, not a statutory carbon tax.",
+        "Is_Modeled_Signal": 1,
     },
     {
         "Policy_ID": 2,
-        "Name": "Carbon Credit Trading Scheme 2023",
+        "Name": "Carbon Credit Trading Scheme",
         "Year": 2023,
         "Category": "Regulatory",
-        "Carbon_Tax_INR_Per_Ton": 650,
-        "Green_Subsidy_INR_Cr": 0,
+        "Modeled_Cost_Signal_INR_Per_Ton": 450,
+        "Official_Subsidy_Outlay_INR_Cr": 0,
         "Target_Scope": "All",
         "Affected_Sectors": "Materials,Energy,Utilities,Industrials,Automobiles",
-        "Applicability_Factor": 0.80,
+        "Applicability_Factor": 0.70,
+        "Official_Source_Name": "Ministry of Power - Lok Sabha Reply on Carbon Credit Trading Scheme",
+        "Official_Source_URL": "https://powermin.gov.in/sites/default/files/uploads/LS12032026_Eng_0.pdf",
+        "Summary": "India's carbon market framework under the Energy Conservation Act.",
+        "Impact_Notes": "The app uses a modeled carbon-cost signal because the scheme does not publish a fixed statutory INR-per-ton price.",
+        "Is_Modeled_Signal": 1,
     },
     {
         "Policy_ID": 3,
-        "Name": "EU CBAM Exposure Buffer",
-        "Year": 2026,
-        "Category": "Regulatory",
-        "Carbon_Tax_INR_Per_Ton": 900,
-        "Green_Subsidy_INR_Cr": 0,
-        "Target_Scope": "Scope 1",
-        "Affected_Sectors": "Materials,Industrials,Energy",
-        "Applicability_Factor": 0.65,
-    },
-    {
-        "Policy_ID": 4,
-        "Name": "Methane Abatement and Flaring Guidelines",
-        "Year": 2025,
-        "Category": "Regulatory",
-        "Carbon_Tax_INR_Per_Ton": 520,
-        "Green_Subsidy_INR_Cr": 0,
-        "Target_Scope": "Scope 1",
-        "Affected_Sectors": "Energy",
-        "Applicability_Factor": 0.85,
-    },
-    {
-        "Policy_ID": 5,
-        "Name": "BRSR Core and Climate Assurance Mandate",
-        "Year": 2024,
-        "Category": "Regulatory",
-        "Carbon_Tax_INR_Per_Ton": 120,
-        "Green_Subsidy_INR_Cr": 0,
-        "Target_Scope": "All",
-        "Affected_Sectors": "All",
-        "Applicability_Factor": 0.25,
-    },
-    {
-        "Policy_ID": 6,
-        "Name": "Extended Producer Responsibility Tightening",
-        "Year": 2024,
-        "Category": "Regulatory",
-        "Carbon_Tax_INR_Per_Ton": 180,
-        "Green_Subsidy_INR_Cr": 0,
-        "Target_Scope": "Scope 3",
-        "Affected_Sectors": (
-            "Consumer Staples,Consumer Discretionary,Materials,Healthcare"
-        ),
-        "Applicability_Factor": 0.45,
-    },
-    {
-        "Policy_ID": 7,
-        "Name": "Renewable Purchase Obligation Trajectory",
-        "Year": 2024,
-        "Category": "Transition",
-        "Carbon_Tax_INR_Per_Ton": 0,
-        "Green_Subsidy_INR_Cr": 26_000,
-        "Target_Scope": "Scope 2",
-        "Affected_Sectors": (
-            "Utilities,Energy,Industrials,Information Technology,Telecom,Real Estate"
-        ),
-        "Applicability_Factor": 0.55,
-    },
-    {
-        "Policy_ID": 8,
-        "Name": "Green Open Access Rules",
-        "Year": 2022,
-        "Category": "Transition",
-        "Carbon_Tax_INR_Per_Ton": 0,
-        "Green_Subsidy_INR_Cr": 18_000,
-        "Target_Scope": "Scope 2",
-        "Affected_Sectors": "All",
-        "Applicability_Factor": 0.35,
-    },
-    {
-        "Policy_ID": 9,
         "Name": "National Green Hydrogen Mission",
         "Year": 2023,
         "Category": "Transition",
-        "Carbon_Tax_INR_Per_Ton": 0,
-        "Green_Subsidy_INR_Cr": 19_744,
+        "Modeled_Cost_Signal_INR_Per_Ton": 0,
+        "Official_Subsidy_Outlay_INR_Cr": 19_744,
         "Target_Scope": "Scope 1",
-        "Affected_Sectors": "Energy,Materials,Industrials,Utilities",
+        "Affected_Sectors": "Energy,Materials,Utilities,Industrials",
         "Applicability_Factor": 0.65,
+        "Official_Source_Name": "Ministry of New and Renewable Energy",
+        "Official_Source_URL": "https://mnre.gov.in/en/mnre/hydro/",
+        "Summary": "National mission to scale green hydrogen production and use.",
+        "Impact_Notes": "The support pool reflects the official mission outlay.",
+        "Is_Modeled_Signal": 0,
     },
     {
-        "Policy_ID": 10,
-        "Name": "ACC Battery PLI Scheme",
-        "Year": 2021,
-        "Category": "Financial",
-        "Carbon_Tax_INR_Per_Ton": 0,
-        "Green_Subsidy_INR_Cr": 18_100,
-        "Target_Scope": "Scope 2",
-        "Affected_Sectors": "Automobiles,Industrials,Utilities",
-        "Applicability_Factor": 0.60,
-    },
-    {
-        "Policy_ID": 11,
-        "Name": "FAME-II and EV Bus Support",
+        "Policy_ID": 4,
+        "Name": "FAME II",
         "Year": 2019,
         "Category": "Financial",
-        "Carbon_Tax_INR_Per_Ton": 0,
-        "Green_Subsidy_INR_Cr": 10_000,
+        "Modeled_Cost_Signal_INR_Per_Ton": 0,
+        "Official_Subsidy_Outlay_INR_Cr": 10_000,
         "Target_Scope": "Scope 3",
         "Affected_Sectors": "Automobiles,Transportation",
         "Applicability_Factor": 0.60,
-    },
-    {
-        "Policy_ID": 12,
-        "Name": "Biofuel Blending Acceleration",
-        "Year": 2023,
-        "Category": "Transition",
-        "Carbon_Tax_INR_Per_Ton": 0,
-        "Green_Subsidy_INR_Cr": 9_500,
-        "Target_Scope": "Scope 3",
-        "Affected_Sectors": "Energy,Automobiles,Transportation",
-        "Applicability_Factor": 0.40,
-    },
-    {
-        "Policy_ID": 13,
-        "Name": "Renewable Energy Storage Obligation",
-        "Year": 2024,
-        "Category": "Transition",
-        "Carbon_Tax_INR_Per_Ton": 0,
-        "Green_Subsidy_INR_Cr": 22_000,
-        "Target_Scope": "Scope 2",
-        "Affected_Sectors": "Utilities,Industrials,Automobiles",
-        "Applicability_Factor": 0.55,
-    },
-    {
-        "Policy_ID": 14,
-        "Name": "Offshore Wind VGF Scheme",
-        "Year": 2024,
-        "Category": "Transition",
-        "Carbon_Tax_INR_Per_Ton": 0,
-        "Green_Subsidy_INR_Cr": 7_453,
-        "Target_Scope": "Scope 2",
-        "Affected_Sectors": "Utilities,Energy,Industrials",
-        "Applicability_Factor": 0.45,
-    },
-    {
-        "Policy_ID": 15,
-        "Name": "National Solar Rooftop Programme",
-        "Year": 2024,
-        "Category": "Transition",
-        "Carbon_Tax_INR_Per_Ton": 0,
-        "Green_Subsidy_INR_Cr": 11_800,
-        "Target_Scope": "Scope 2",
-        "Affected_Sectors": (
-            "Consumer Staples,Information Technology,Financial Services,Real Estate,"
-            "Industrials"
-        ),
-        "Applicability_Factor": 0.35,
-    },
-    {
-        "Policy_ID": 16,
-        "Name": "Green Steel Public Procurement Pilot",
-        "Year": 2025,
-        "Category": "Financial",
-        "Carbon_Tax_INR_Per_Ton": 0,
-        "Green_Subsidy_INR_Cr": 7_500,
-        "Target_Scope": "Scope 1",
-        "Affected_Sectors": "Materials,Industrials",
-        "Applicability_Factor": 0.50,
-    },
-    {
-        "Policy_ID": 17,
-        "Name": "Green Credit Programme",
-        "Year": 2023,
-        "Category": "Financial",
-        "Carbon_Tax_INR_Per_Ton": 0,
-        "Green_Subsidy_INR_Cr": 6_500,
-        "Target_Scope": "All",
-        "Affected_Sectors": "All",
-        "Applicability_Factor": 0.30,
-    },
-    {
-        "Policy_ID": 18,
-        "Name": "Sustainable Aviation Fuel Roadmap",
-        "Year": 2025,
-        "Category": "Regulatory",
-        "Carbon_Tax_INR_Per_Ton": 300,
-        "Green_Subsidy_INR_Cr": 0,
-        "Target_Scope": "All",
-        "Affected_Sectors": "Transportation,Energy",
-        "Applicability_Factor": 0.50,
-    },
-    {
-        "Policy_ID": 19,
-        "Name": "Green Ammonia Incentive Scheme",
-        "Year": 2024,
-        "Category": "Financial",
-        "Carbon_Tax_INR_Per_Ton": 0,
-        "Green_Subsidy_INR_Cr": 8_500,
-        "Target_Scope": "Scope 1",
-        "Affected_Sectors": "Energy,Materials",
-        "Applicability_Factor": 0.45,
-    },
-    {
-        "Policy_ID": 20,
-        "Name": "RBI Green Deposits and Climate Lending Push",
-        "Year": 2023,
-        "Category": "Financial",
-        "Carbon_Tax_INR_Per_Ton": 0,
-        "Green_Subsidy_INR_Cr": 4_500,
-        "Target_Scope": "All",
-        "Affected_Sectors": "Financial Services,Utilities,Energy,Real Estate",
-        "Applicability_Factor": 0.30,
+        "Official_Source_Name": "National Automotive Board / Ministry of Heavy Industries",
+        "Official_Source_URL": "https://fame2uat.heavyindustries.gov.in/",
+        "Summary": "Demand-support scheme for electric vehicles and buses.",
+        "Impact_Notes": "The support pool reflects the stated outlay under the scheme portal.",
+        "Is_Modeled_Signal": 0,
     },
 ]
 
-COMPANY_EMISSIONS_OVERRIDES = {
-    "RELIANCE.NS": {
-        "scope1_range": (3_000_000, 4_500_000),
-        "scope2_range": (700_000, 1_250_000),
-        "scope3_range": (28_000_000, 42_000_000),
-        "missing_scope3_rate": 0.0,
+OFFICIAL_EMISSIONS_DISCLOSURES = [
+    {
+        "Source_ID": "TCS_FY24_AR",
+        "Ticker": "TCS.NS",
+        "Year": 2024,
+        "Scope_1_MTCO2e": 21_949,
+        "Scope_2_MTCO2e": 73_722,
+        "Scope_3_MTCO2e": 494_721,
+        "Reporting_Period": "FY 2023-24",
+        "Coverage": "Full Scope 1/2/3",
+        "Source_Name": "TCS Annual Report 2023-24",
+        "Source_URL": "https://www.tcs.com/content/dam/tcs/investor-relations/financial-statements/2023-24/ar/annual-report-2023-2024.pdf",
+        "Source_Type": "Official annual report",
+        "Assurance": "Company disclosure",
+        "Notes": "Search-indexed annual report text shows Scope 1 21,949 tCO2e, Scope 2 73,722 tCO2e, Scope 3 494,721 tCO2e.",
     },
-    "ONGC.NS": {
-        "scope1_range": (2_500_000, 3_800_000),
-        "scope2_range": (220_000, 520_000),
-        "scope3_range": (11_000_000, 20_000_000),
-        "missing_scope3_rate": 0.0,
+    {
+        "Source_ID": "INFY_FY24_AR",
+        "Ticker": "INFY.NS",
+        "Year": 2024,
+        "Scope_1_MTCO2e": 7_150,
+        "Scope_2_MTCO2e": 55_881,
+        "Scope_3_MTCO2e": 180_737,
+        "Reporting_Period": "FY 2023-24",
+        "Coverage": "Full Scope 1/2/3",
+        "Source_Name": "Infosys Annual Report 2023-24",
+        "Source_URL": "https://www.infosys.com/investors/reports-filings/annual-report/annual/documents/infosys-ar-24.pdf",
+        "Source_Type": "Official annual report",
+        "Assurance": "Company disclosure",
+        "Notes": "Annual report snippet reports the full Scope 1, 2 and 3 inventory for FY24.",
     },
-    "COALINDIA.NS": {
-        "scope1_range": (3_200_000, 4_800_000),
-        "scope2_range": (150_000, 380_000),
-        "scope3_range": (8_000_000, 15_000_000),
-        "missing_scope3_rate": 0.0,
+    {
+        "Source_ID": "WIPRO_FY24_AR",
+        "Ticker": "WIPRO.NS",
+        "Year": 2024,
+        "Scope_1_MTCO2e": 6_515,
+        "Scope_2_MTCO2e": 32_413,
+        "Scope_3_MTCO2e": 172_188,
+        "Reporting_Period": "FY 2023-24",
+        "Coverage": "Full Scope 1/2/3",
+        "Source_Name": "Wipro Integrated Annual Report 2023-24",
+        "Source_URL": "https://www.wipro.com/content/dam/nexus/en/investor/corporate-governance/stock-exchange-filing/integrated-annual-report-for-the-financial-year-2023-24-25-jun-24.pdf",
+        "Source_Type": "Official annual report",
+        "Assurance": "Company disclosure",
+        "Notes": "Scope 3 total is derived from the report's total emissions mix and category table for FY24.",
     },
-    "IOC.NS": {
-        "scope1_range": (1_900_000, 2_900_000),
-        "scope2_range": (180_000, 420_000),
-        "scope3_range": (9_000_000, 16_000_000),
-        "missing_scope3_rate": 0.0,
+    {
+        "Source_ID": "HCLTECH_FY24_ESG",
+        "Ticker": "HCLTECH.NS",
+        "Year": 2024,
+        "Scope_1_MTCO2e": 12_508,
+        "Scope_2_MTCO2e": 154_918,
+        "Scope_3_MTCO2e": 247_460,
+        "Reporting_Period": "FY 2023-24",
+        "Coverage": "Full Scope 1/2/3",
+        "Source_Name": "HCLTech ESG Facts & Stats 2025",
+        "Source_URL": "https://www.hcltech.com/sites/default/files/documents/resources/pdf-landing-page/files/2025/10/15/esg-facts-n-stats-final.pdf",
+        "Source_Type": "Official ESG fact sheet",
+        "Assurance": "Company disclosure",
+        "Notes": "Fact sheet publishes FY24 and FY25 GHG totals; FY24 values used here.",
     },
-    "BPCL.NS": {
-        "scope1_range": (1_200_000, 2_100_000),
-        "scope2_range": (140_000, 320_000),
-        "scope3_range": (6_000_000, 11_000_000),
-        "missing_scope3_rate": 0.0,
+    {
+        "Source_ID": "TECHM_FY24_ESG",
+        "Ticker": "TECHM.NS",
+        "Year": 2024,
+        "Scope_1_MTCO2e": 10_574,
+        "Scope_2_MTCO2e": 68_088,
+        "Scope_3_MTCO2e": 34_852.79,
+        "Reporting_Period": "FY 2023-24",
+        "Coverage": "Full Scope 1/2/3",
+        "Source_Name": "Tech Mahindra ESG Report FY2024-25",
+        "Source_URL": "https://insights.techmahindra.com/investors/esg-report-fy2024-25.pdf",
+        "Source_Type": "Official ESG report",
+        "Assurance": "DNV verification for FY25; FY24 values disclosed in report trend tables",
+        "Notes": "FY24 Scope 1 and 2 come from the annual report trend table and FY24 Scope 3 from the ESG report time series.",
     },
-    "GAIL.NS": {
-        "scope1_range": (850_000, 1_600_000),
-        "scope2_range": (90_000, 260_000),
-        "scope3_range": (4_500_000, 9_000_000),
-        "missing_scope3_rate": 0.0,
+    {
+        "Source_ID": "TATASTEEL_FY24_SCORECARD",
+        "Ticker": "TATASTEEL.NS",
+        "Year": 2024,
+        "Scope_1_MTCO2e": 61_000_000,
+        "Scope_2_MTCO2e": 4_100_000,
+        "Scope_3_MTCO2e": 27_000_000,
+        "Reporting_Period": "FY 2023-24",
+        "Coverage": "Full Scope 1/2/3",
+        "Source_Name": "Tata Steel FY2024 Sustainability Performance Scorecard",
+        "Source_URL": "https://www.tatasteel.com/media/releases/india/2024/tata-steel-releases-fy2024-sustainability-performance-scorecard/",
+        "Source_Type": "Official sustainability release",
+        "Assurance": "Company disclosure",
+        "Notes": "Scope 2 recorded on a location-based basis to preserve comparability with the company scorecard.",
     },
-    "MARUTI.NS": {
-        "scope1_range": (350_000, 650_000),
-        "scope2_range": (260_000, 520_000),
-        "scope3_range": (12_000_000, 24_000_000),
-        "missing_scope3_rate": 0.0,
+    {
+        "Source_ID": "JSWSTEEL_FY24_AR",
+        "Ticker": "JSWSTEEL.NS",
+        "Year": 2024,
+        "Scope_1_MTCO2e": 52_106_566,
+        "Scope_2_MTCO2e": 1_061_079,
+        "Scope_3_MTCO2e": 6_967_897,
+        "Reporting_Period": "FY 2023-24",
+        "Coverage": "Full Scope 1/2/3",
+        "Source_Name": "JSW Steel Annual Report 2024-25",
+        "Source_URL": "https://www.jsw.in/investors/steel/jsw-steel-financials-annual-reports",
+        "Source_Type": "Official annual report portal",
+        "Assurance": "Company disclosure",
+        "Notes": "Latest annual report portal exposes FY24 trend values for Scope 1, 2 and 3.",
     },
-    "TATAMOTORS.NS": {
-        "scope1_range": (450_000, 850_000),
-        "scope2_range": (260_000, 620_000),
-        "scope3_range": (8_000_000, 18_000_000),
-        "missing_scope3_rate": 0.0,
+    {
+        "Source_ID": "ULTRATECH_FY24_AR",
+        "Ticker": "ULTRACEMCO.NS",
+        "Year": 2024,
+        "Scope_1_MTCO2e": 71_237_860,
+        "Scope_2_MTCO2e": 1_884_387,
+        "Scope_3_MTCO2e": 8_250_585,
+        "Reporting_Period": "FY 2023-24",
+        "Coverage": "Full Scope 1/2/3",
+        "Source_Name": "UltraTech Integrated Annual Report 2023-24",
+        "Source_URL": "https://www.ultratechcement.com/images/pdf/annual-report/Integrated-Annual-Report-2023-24.pdf",
+        "Source_Type": "Official annual report",
+        "Assurance": "Company disclosure",
+        "Notes": "Integrated report discloses the full FY24 inventory across Scopes 1, 2 and 3.",
     },
-    "M&M.NS": {
-        "scope1_range": (280_000, 560_000),
-        "scope2_range": (200_000, 420_000),
-        "scope3_range": (6_000_000, 13_000_000),
-        "missing_scope3_rate": 0.0,
+    {
+        "Source_ID": "NTPC_FY24_AR",
+        "Ticker": "NTPC.NS",
+        "Year": 2024,
+        "Scope_1_MTCO2e": 352_470_000,
+        "Scope_2_MTCO2e": 70_000,
+        "Scope_3_MTCO2e": None,
+        "Reporting_Period": "FY 2023-24",
+        "Coverage": "Scope 1/2 only",
+        "Source_Name": "NTPC Annual Report 2023-24",
+        "Source_URL": "https://ntpc.co.in/sites/default/files/annual-report/complete-reports/NTPC%20Annual%20Report%202024---%20F_240805_212459_0.pdf",
+        "Source_Type": "Official annual report",
+        "Assurance": "KPMG assurance mentioned in report",
+        "Notes": "The annual report publishes Scope 1 and Scope 2 only in million metric tonnes CO2e.",
     },
-    "EICHERMOT.NS": {
-        "scope1_range": (160_000, 320_000),
-        "scope2_range": (140_000, 320_000),
-        "scope3_range": (4_000_000, 9_000_000),
-        "missing_scope3_rate": 0.0,
+    {
+        "Source_ID": "JSWENERGY_FY24_AR",
+        "Ticker": "JSWENERGY.NS",
+        "Year": 2024,
+        "Scope_1_MTCO2e": 18_524_364,
+        "Scope_2_MTCO2e": 36_578,
+        "Scope_3_MTCO2e": 1_788_822,
+        "Reporting_Period": "FY 2023-24",
+        "Coverage": "Full Scope 1/2/3",
+        "Source_Name": "JSW Energy Annual Report 2024-25",
+        "Source_URL": "https://www.jsw.in/investors/energy/jsw-energy-financials-annual-reports",
+        "Source_Type": "Official annual report portal",
+        "Assurance": "Company disclosure",
+        "Notes": "Portal-exposed annual report tables publish FY24 absolute emissions by scope.",
     },
-    "BAJAJ-AUTO.NS": {
-        "scope1_range": (180_000, 360_000),
-        "scope2_range": (130_000, 300_000),
-        "scope3_range": (4_500_000, 10_000_000),
-        "missing_scope3_rate": 0.0,
+    {
+        "Source_ID": "IOC_FY24_AR",
+        "Ticker": "IOC.NS",
+        "Year": 2024,
+        "Scope_1_MTCO2e": 22_000_000,
+        "Scope_2_MTCO2e": 760_000,
+        "Scope_3_MTCO2e": 351_090_000,
+        "Reporting_Period": "FY 2023-24",
+        "Coverage": "Full Scope 1/2/3",
+        "Source_Name": "IndianOil Annual Report 2023-24",
+        "Source_URL": "https://iocl.com/uploads/Annual_Report-2024-25/chairmans-perspective.html",
+        "Source_Type": "Official annual report site",
+        "Assurance": "Company disclosure",
+        "Notes": "FY24 Scope 1, 2 and 3 values were indexed from the official annual-report content.",
     },
-    "HEROMOTOCO.NS": {
-        "scope1_range": (170_000, 300_000),
-        "scope2_range": (120_000, 260_000),
-        "scope3_range": (4_000_000, 8_500_000),
-        "missing_scope3_rate": 0.0,
+    {
+        "Source_ID": "ITC_FY24_AR",
+        "Ticker": "ITC.NS",
+        "Year": 2024,
+        "Scope_1_MTCO2e": 1_146_000,
+        "Scope_2_MTCO2e": 242_000,
+        "Scope_3_MTCO2e": 253_000,
+        "Reporting_Period": "FY 2023-24",
+        "Coverage": "Full Scope 1/2/3",
+        "Source_Name": "ITC Integrated Report and Annual Accounts 2024",
+        "Source_URL": "https://www.itcportal.com/investor/pdf/ITC-Integrated-Report-and-Annual-Accounts-2024.pdf",
+        "Source_Type": "Official annual report",
+        "Assurance": "Company disclosure",
+        "Notes": "ITC reports Scope 1 and 2 in kilotonnes and Scope 3 at approximately 0.253 million tonnes CO2e.",
     },
-    "MOTHERSON.NS": {
-        "scope1_range": (250_000, 480_000),
-        "scope2_range": (180_000, 420_000),
-        "scope3_range": (5_000_000, 10_500_000),
-        "missing_scope3_rate": 0.0,
+    {
+        "Source_ID": "SUNPHARMA_FY24_AR",
+        "Ticker": "SUNPHARMA.NS",
+        "Year": 2024,
+        "Scope_1_MTCO2e": 45_606.57,
+        "Scope_2_MTCO2e": 323_237.43,
+        "Scope_3_MTCO2e": 379_788.32,
+        "Reporting_Period": "FY 2023-24",
+        "Coverage": "Full Scope 1/2/3",
+        "Source_Name": "Sun Pharma Annual Report 2023-24",
+        "Source_URL": "https://sunpharma.com/wp-content/uploads/2024/08/Annual-Report-2023-24.pdf",
+        "Source_Type": "Official annual report",
+        "Assurance": "Company disclosure",
+        "Notes": "Scope 1 derived as the difference between combined Scope 1 and 2 and the disclosed Scope 2 total in the annual report.",
     },
-    "MRF.NS": {
-        "scope1_range": (130_000, 260_000),
-        "scope2_range": (90_000, 180_000),
-        "scope3_range": (2_500_000, 6_000_000),
-        "missing_scope3_rate": 0.0,
+    {
+        "Source_ID": "POWERGRID_FY24_AGM",
+        "Ticker": "POWERGRID.NS",
+        "Year": 2024,
+        "Scope_1_MTCO2e": 73_497,
+        "Scope_2_MTCO2e": 270_872,
+        "Scope_3_MTCO2e": None,
+        "Reporting_Period": "FY 2023-24",
+        "Coverage": "Scope 1/2 only",
+        "Source_Name": "POWERGRID 35th AGM Integrated Report filing",
+        "Source_URL": "https://www.powergrid.in/sites/default/files/agm_egm_files/3NSEBSE_35AGM_dt31072024.pdf",
+        "Source_Type": "Official AGM filing",
+        "Assurance": "Grant Thornton Bharat LLP assurance mentioned in report",
+        "Notes": "The report publishes exact Scope 1 and Scope 2 values for FY24.",
     },
-}
+    {
+        "Source_ID": "HDFCBANK_FY25_AR",
+        "Ticker": "HDFCBANK.NS",
+        "Year": 2025,
+        "Scope_1_MTCO2e": 77_999.50,
+        "Scope_2_MTCO2e": 284_877.91,
+        "Scope_3_MTCO2e": 230_310.04,
+        "Reporting_Period": "FY 2024-25",
+        "Coverage": "Full Scope 1/2/3",
+        "Source_Name": "HDFC Bank Annual Report 2024-25",
+        "Source_URL": "https://www.hdfcbank.com/content/bbp/repositories/723fb80a-2dde-42a3-9793-7ae1be57c87f/?path=%2FFooter%2FAbout+Us%2FInvestor+Relation%2Fannual+reports%2Fpdf%2F2025%2FHDFC_Bank_Annual_Report_2024_25.pdf",
+        "Source_Type": "Official annual report",
+        "Assurance": "Company disclosure",
+        "Notes": "Annual report discloses exact Scope 1, Scope 2 market-based, and Scope 3 emissions for FY25.",
+    },
+]
 
-
-def _stable_seed(*parts: object) -> int:
-    """Create a stable integer seed for deterministic mock data generation."""
-    joined = "|".join(str(part) for part in parts)
-    return int(hashlib.sha256(joined.encode("utf-8")).hexdigest()[:16], 16)
+FACILITY_LOCATIONS = [
+    {
+        "Location_ID": "TATASTEEL_JAMSHEDPUR",
+        "Ticker": "TATASTEEL.NS",
+        "Facility_Name": "Jamshedpur Steel Works",
+        "City": "Jamshedpur",
+        "State": "Jharkhand",
+        "Latitude": 22.8046,
+        "Longitude": 86.2029,
+        "Site_Type": "Steel Plant",
+        "Source_Name": "Tata Steel India Operations",
+        "Source_URL": "https://www.tatasteel.com/",
+        "Notes": "Marker uses city-centroid coordinates for a major officially disclosed operating site.",
+    },
+    {
+        "Location_ID": "TATASTEEL_KALINGANAGAR",
+        "Ticker": "TATASTEEL.NS",
+        "Facility_Name": "Kalinganagar Plant",
+        "City": "Jajpur",
+        "State": "Odisha",
+        "Latitude": 20.9330,
+        "Longitude": 86.1400,
+        "Site_Type": "Steel Plant",
+        "Source_Name": "Tata Steel India Operations",
+        "Source_URL": "https://www.tatasteel.com/",
+        "Notes": "Marker uses city-centroid coordinates for a major operating site.",
+    },
+    {
+        "Location_ID": "JSWSTEEL_VIJAYANAGAR",
+        "Ticker": "JSWSTEEL.NS",
+        "Facility_Name": "Vijayanagar Works",
+        "City": "Toranagallu",
+        "State": "Karnataka",
+        "Latitude": 15.1436,
+        "Longitude": 76.6468,
+        "Site_Type": "Steel Plant",
+        "Source_Name": "JSW Steel Operations",
+        "Source_URL": "https://www.jsw.in/",
+        "Notes": "Marker uses city-centroid coordinates for a major operating site.",
+    },
+    {
+        "Location_ID": "JSWSTEEL_DOLVI",
+        "Ticker": "JSWSTEEL.NS",
+        "Facility_Name": "Dolvi Works",
+        "City": "Raigad",
+        "State": "Maharashtra",
+        "Latitude": 18.6850,
+        "Longitude": 72.9560,
+        "Site_Type": "Steel Plant",
+        "Source_Name": "JSW Steel Operations",
+        "Source_URL": "https://www.jsw.in/",
+        "Notes": "Marker uses city-centroid coordinates for a major operating site.",
+    },
+    {
+        "Location_ID": "NTPC_VINDHYACHAL",
+        "Ticker": "NTPC.NS",
+        "Facility_Name": "Vindhyachal Super Thermal Power Station",
+        "City": "Singrauli",
+        "State": "Madhya Pradesh",
+        "Latitude": 24.1990,
+        "Longitude": 82.6690,
+        "Site_Type": "Thermal Power Plant",
+        "Source_Name": "NTPC Power Generation",
+        "Source_URL": "https://ntpc.co.in/en/power-generation",
+        "Notes": "Marker uses city-centroid coordinates for a major operating site.",
+    },
+    {
+        "Location_ID": "NTPC_RAMAGUNDAM",
+        "Ticker": "NTPC.NS",
+        "Facility_Name": "Ramagundam Super Thermal Power Station",
+        "City": "Ramagundam",
+        "State": "Telangana",
+        "Latitude": 18.7590,
+        "Longitude": 79.4740,
+        "Site_Type": "Thermal Power Plant",
+        "Source_Name": "NTPC Power Generation",
+        "Source_URL": "https://ntpc.co.in/en/power-generation",
+        "Notes": "Marker uses city-centroid coordinates for a major operating site.",
+    },
+    {
+        "Location_ID": "ULTRATECH_AWARPUR",
+        "Ticker": "ULTRACEMCO.NS",
+        "Facility_Name": "Awarpur Cement Works",
+        "City": "Chandrapur",
+        "State": "Maharashtra",
+        "Latitude": 19.9508,
+        "Longitude": 79.2952,
+        "Site_Type": "Cement Plant",
+        "Source_Name": "UltraTech Manufacturing Footprint",
+        "Source_URL": "https://www.ultratechcement.com/",
+        "Notes": "Marker uses city-centroid coordinates for a major operating site.",
+    },
+    {
+        "Location_ID": "IOC_PANIPAT",
+        "Ticker": "IOC.NS",
+        "Facility_Name": "Panipat Refinery",
+        "City": "Panipat",
+        "State": "Haryana",
+        "Latitude": 29.3909,
+        "Longitude": 76.9635,
+        "Site_Type": "Refinery",
+        "Source_Name": "IndianOil Refineries",
+        "Source_URL": "https://iocl.com/",
+        "Notes": "Marker uses city-centroid coordinates for a major operating site.",
+    },
+]
 
 
 def _fallback_market_cap_cr(rank: int, sector: str) -> float:
-    """Generate a realistic fallback market cap curve for Indian large caps."""
+    """Generate a realistic fallback market-cap curve for large-cap equities."""
     sector_premiums = {
         "Financial Services": 1.08,
         "Information Technology": 1.06,
@@ -466,7 +537,7 @@ def _fallback_market_cap_cr(rank: int, sector: str) -> float:
 
 
 def _fetch_market_cap_cr(ticker: str, fallback_market_cap_cr: float) -> float:
-    """Fetch live market cap via yfinance and fall back when offline or rate-limited."""
+    """Fetch live market cap via yfinance and fall back when offline."""
     if yf is None:
         return fallback_market_cap_cr
 
@@ -475,17 +546,15 @@ def _fetch_market_cap_cr(ticker: str, fallback_market_cap_cr: float) -> float:
         market_cap = None
 
         try:
-            fast_info = getattr(instrument, "fast_info", {}) or {}
-            market_cap = fast_info.get("market_cap")
+            market_cap = (getattr(instrument, "fast_info", {}) or {}).get("market_cap")
         except Exception:
             market_cap = None
 
         if market_cap in (None, 0):
             try:
-                instrument_info = instrument.info or {}
+                market_cap = (instrument.info or {}).get("marketCap")
             except Exception:
-                instrument_info = {}
-            market_cap = instrument_info.get("marketCap")
+                market_cap = None
 
         if market_cap not in (None, 0):
             return round(float(market_cap) / 10_000_000, 2)
@@ -516,92 +585,72 @@ def build_company_records() -> List[Dict[str, Any]]:
     return company_records
 
 
-def _generate_latest_emissions(company: Dict[str, Any]) -> Dict[str, float | None]:
-    """Generate a sector-sensitive emissions profile for the latest year."""
-    profile = SECTOR_MODEL_ASSUMPTIONS[company["Sector"]]
-    rng = random.Random(_stable_seed(company["Ticker"], company["Sector"]))
-    override = COMPANY_EMISSIONS_OVERRIDES.get(company["Ticker"])
-    if override is not None:
-        scope1 = rng.uniform(*override["scope1_range"])
-        scope2 = rng.uniform(*override["scope2_range"])
-        scope3 = rng.uniform(*override["scope3_range"])
-        missing_scope3_rate = float(override.get("missing_scope3_rate", 0.0))
-    else:
-        size_scale = math.sqrt(max(float(company["Market_Cap"]), 50_000) / 50_000)
-        scope1 = (
-            rng.uniform(*profile["scope1_base"]) * size_scale * rng.uniform(0.88, 1.18)
-        )
-        scope2 = scope1 * rng.uniform(*profile["scope2_multiplier"])
-        scope3 = (scope1 + scope2) * rng.uniform(*profile["scope3_multiplier"])
-        missing_scope3_rate = float(profile["missing_scope3_rate"])
-
-    if rng.random() < missing_scope3_rate:
-        scope3_value: float | None = None
-    else:
-        scope3_value = round(scope3, 2)
-
-    return {
-        "Scope_1_MTCO2e": round(scope1, 2),
-        "Scope_2_MTCO2e": round(scope2, 2),
-        "Scope_3_MTCO2e": scope3_value,
-    }
+def build_emissions_source_records() -> List[Dict[str, Any]]:
+    """Return the source-provenance table for verified emissions disclosures."""
+    return [
+        {
+            "Source_ID": row["Source_ID"],
+            "Ticker": row["Ticker"],
+            "Reporting_Period": row["Reporting_Period"],
+            "Coverage": row["Coverage"],
+            "Source_Name": row["Source_Name"],
+            "Source_URL": row["Source_URL"],
+            "Source_Type": row["Source_Type"],
+            "Assurance": row["Assurance"],
+            "Notes": row["Notes"],
+        }
+        for row in OFFICIAL_EMISSIONS_DISCLOSURES
+    ]
 
 
 def build_emissions_records(
     company_records: Iterable[Dict[str, Any]],
-    start_year: int = DEFAULT_EMISSIONS_YEAR - 2,
-    end_year: int = DEFAULT_EMISSIONS_YEAR,
 ) -> List[Dict[str, Any]]:
-    """Generate a multi-year BRSR-style proxy emissions dataset."""
+    """Seed one row per company-year and override with official disclosures."""
+    company_index = {row["Ticker"]: row for row in company_records}
+    available_years = {DEFAULT_EMISSIONS_YEAR}
+    available_years.update(int(row["Year"]) for row in OFFICIAL_EMISSIONS_DISCLOSURES)
+
     emissions_records: List[Dict[str, Any]] = []
+    official_lookup = {
+        (row["Ticker"], int(row["Year"])): row for row in OFFICIAL_EMISSIONS_DISCLOSURES
+    }
 
     for company in company_records:
-        latest_emissions = _generate_latest_emissions(company)
-        rng = random.Random(_stable_seed(company["Ticker"], "year-trend"))
+        for year in sorted(available_years):
+            record = official_lookup.get((company["Ticker"], year))
+            if record is None:
+                emissions_records.append(
+                    {
+                        "Ticker": company["Ticker"],
+                        "Year": year,
+                        "Scope_1_MTCO2e": None,
+                        "Scope_2_MTCO2e": None,
+                        "Scope_3_MTCO2e": None,
+                        "Scope_3_Disclosed": 0,
+                        "Data_Status": "Unavailable - verification pending",
+                        "Source_ID": None,
+                        "Reporting_Period": f"FY {year - 1}-{str(year)[-2:]}",
+                    }
+                )
+                continue
 
-        scope1_reductions = [rng.uniform(0.005, 0.045), rng.uniform(0.005, 0.040)]
-        scope2_reductions = [rng.uniform(0.015, 0.080), rng.uniform(0.010, 0.060)]
-        scope3_reductions = [rng.uniform(-0.005, 0.030), rng.uniform(-0.010, 0.025)]
-
-        year_multipliers = {
-            end_year: 1.0,
-            end_year - 1: (
-                (1 + scope1_reductions[0]),
-                (1 + scope2_reductions[0]),
-                (1 + scope3_reductions[0]),
-            ),
-            end_year - 2: (
-                (1 + scope1_reductions[0]) * (1 + scope1_reductions[1]),
-                (1 + scope2_reductions[0]) * (1 + scope2_reductions[1]),
-                (1 + scope3_reductions[0]) * (1 + scope3_reductions[1]),
-            ),
-        }
-
-        for year in range(start_year, end_year + 1):
-            multiplier_tuple = year_multipliers[year]
-            if isinstance(multiplier_tuple, float):
-                multiplier_tuple = (multiplier_tuple, multiplier_tuple, multiplier_tuple)
-
-            scope3_latest = latest_emissions["Scope_3_MTCO2e"]
-            scope3_value = (
-                None
-                if scope3_latest is None
-                else round(float(scope3_latest) * multiplier_tuple[2], 2)
-            )
-
+            has_scope3 = record["Scope_3_MTCO2e"] is not None
             emissions_records.append(
                 {
                     "Ticker": company["Ticker"],
-                    "Year": year,
-                    "Scope_1_MTCO2e": round(
-                        float(latest_emissions["Scope_1_MTCO2e"]) * multiplier_tuple[0],
-                        2,
+                    "Year": int(record["Year"]),
+                    "Scope_1_MTCO2e": record["Scope_1_MTCO2e"],
+                    "Scope_2_MTCO2e": record["Scope_2_MTCO2e"],
+                    "Scope_3_MTCO2e": record["Scope_3_MTCO2e"],
+                    "Scope_3_Disclosed": int(has_scope3),
+                    "Data_Status": (
+                        "Verified - Full Scope 1/2/3"
+                        if has_scope3
+                        else "Verified - Scope 1/2 only"
                     ),
-                    "Scope_2_MTCO2e": round(
-                        float(latest_emissions["Scope_2_MTCO2e"]) * multiplier_tuple[1],
-                        2,
-                    ),
-                    "Scope_3_MTCO2e": scope3_value,
+                    "Source_ID": record["Source_ID"],
+                    "Reporting_Period": record["Reporting_Period"],
                 }
             )
 
@@ -609,10 +658,12 @@ def build_emissions_records(
 
 
 def _create_schema(connection: sqlite3.Connection, force_reset: bool) -> None:
-    """Create the seed database schema, optionally dropping prior tables."""
+    """Create the database schema, optionally dropping prior tables."""
     if force_reset:
         connection.executescript(
             """
+            DROP TABLE IF EXISTS Facility_Locations;
+            DROP TABLE IF EXISTS Emissions_Sources;
             DROP TABLE IF EXISTS Emissions_Data;
             DROP TABLE IF EXISTS Policies;
             DROP TABLE IF EXISTS Companies;
@@ -631,14 +682,32 @@ def _create_schema(connection: sqlite3.Connection, force_reset: bool) -> None:
             Market_Cap REAL NOT NULL
         );
 
+        CREATE TABLE IF NOT EXISTS Emissions_Sources (
+            Source_ID TEXT PRIMARY KEY,
+            Ticker TEXT NOT NULL,
+            Reporting_Period TEXT NOT NULL,
+            Coverage TEXT NOT NULL,
+            Source_Name TEXT NOT NULL,
+            Source_URL TEXT NOT NULL,
+            Source_Type TEXT NOT NULL,
+            Assurance TEXT,
+            Notes TEXT,
+            FOREIGN KEY (Ticker) REFERENCES Companies (Ticker)
+        );
+
         CREATE TABLE IF NOT EXISTS Emissions_Data (
             Ticker TEXT NOT NULL,
             Year INTEGER NOT NULL,
-            Scope_1_MTCO2e REAL NOT NULL,
-            Scope_2_MTCO2e REAL NOT NULL,
+            Scope_1_MTCO2e REAL,
+            Scope_2_MTCO2e REAL,
             Scope_3_MTCO2e REAL,
+            Scope_3_Disclosed INTEGER NOT NULL DEFAULT 0,
+            Data_Status TEXT NOT NULL,
+            Source_ID TEXT,
+            Reporting_Period TEXT NOT NULL,
             PRIMARY KEY (Ticker, Year),
-            FOREIGN KEY (Ticker) REFERENCES Companies (Ticker)
+            FOREIGN KEY (Ticker) REFERENCES Companies (Ticker),
+            FOREIGN KEY (Source_ID) REFERENCES Emissions_Sources (Source_ID)
         );
 
         CREATE TABLE IF NOT EXISTS Policies (
@@ -647,12 +716,32 @@ def _create_schema(connection: sqlite3.Connection, force_reset: bool) -> None:
             Year INTEGER NOT NULL,
             Category TEXT NOT NULL
                 CHECK (Category IN ('Regulatory', 'Transition', 'Financial')),
-            Carbon_Tax_INR_Per_Ton REAL NOT NULL DEFAULT 0,
-            Green_Subsidy_INR_Cr REAL NOT NULL DEFAULT 0,
+            Modeled_Cost_Signal_INR_Per_Ton REAL NOT NULL DEFAULT 0,
+            Official_Subsidy_Outlay_INR_Cr REAL NOT NULL DEFAULT 0,
             Target_Scope TEXT NOT NULL
                 CHECK (Target_Scope IN ('Scope 1', 'Scope 2', 'Scope 3', 'All')),
             Affected_Sectors TEXT NOT NULL,
-            Applicability_Factor REAL NOT NULL DEFAULT 1.0
+            Applicability_Factor REAL NOT NULL DEFAULT 1.0,
+            Official_Source_Name TEXT NOT NULL,
+            Official_Source_URL TEXT NOT NULL,
+            Summary TEXT NOT NULL,
+            Impact_Notes TEXT NOT NULL,
+            Is_Modeled_Signal INTEGER NOT NULL DEFAULT 0
+        );
+
+        CREATE TABLE IF NOT EXISTS Facility_Locations (
+            Location_ID TEXT PRIMARY KEY,
+            Ticker TEXT NOT NULL,
+            Facility_Name TEXT NOT NULL,
+            City TEXT NOT NULL,
+            State TEXT NOT NULL,
+            Latitude REAL NOT NULL,
+            Longitude REAL NOT NULL,
+            Site_Type TEXT NOT NULL,
+            Source_Name TEXT NOT NULL,
+            Source_URL TEXT NOT NULL,
+            Notes TEXT,
+            FOREIGN KEY (Ticker) REFERENCES Companies (Ticker)
         );
 
         CREATE TABLE IF NOT EXISTS Metadata (
@@ -663,6 +752,8 @@ def _create_schema(connection: sqlite3.Connection, force_reset: bool) -> None:
         CREATE INDEX IF NOT EXISTS idx_company_sector ON Companies (Sector);
         CREATE INDEX IF NOT EXISTS idx_emissions_year ON Emissions_Data (Year);
         CREATE INDEX IF NOT EXISTS idx_policy_category ON Policies (Category);
+        CREATE INDEX IF NOT EXISTS idx_source_ticker ON Emissions_Sources (Ticker);
+        CREATE INDEX IF NOT EXISTS idx_facility_ticker ON Facility_Locations (Ticker);
         """
     )
 
@@ -674,32 +765,41 @@ def _upsert_records(
     columns: List[str],
 ) -> None:
     """Generic helper for idempotent inserts."""
+    row_list = list(rows)
+    if not row_list:
+        return
+
     placeholders = ", ".join(f":{column}" for column in columns)
     column_list = ", ".join(columns)
-    if table == "Emissions_Data":
-        conflict_target = "(Ticker, Year)"
-        excluded_keys = {"Ticker", "Year"}
-    elif table == "Companies":
-        conflict_target = "(Ticker)"
-        excluded_keys = {"Ticker"}
-    else:
-        conflict_target = "(Policy_ID)"
-        excluded_keys = {"Policy_ID"}
+    conflict_targets = {
+        "Companies": "(Ticker)",
+        "Emissions_Sources": "(Source_ID)",
+        "Emissions_Data": "(Ticker, Year)",
+        "Policies": "(Policy_ID)",
+        "Facility_Locations": "(Location_ID)",
+    }
+    excluded_keys = {
+        "Companies": {"Ticker"},
+        "Emissions_Sources": {"Source_ID"},
+        "Emissions_Data": {"Ticker", "Year"},
+        "Policies": {"Policy_ID"},
+        "Facility_Locations": {"Location_ID"},
+    }
 
     update_set = ", ".join(
         f"{column} = excluded.{column}"
         for column in columns
-        if column not in excluded_keys
+        if column not in excluded_keys[table]
     )
 
     connection.executemany(
         f"""
         INSERT INTO {table} ({column_list})
         VALUES ({placeholders})
-        ON CONFLICT{conflict_target} DO UPDATE SET
+        ON CONFLICT{conflict_targets[table]} DO UPDATE SET
             {update_set}
         """,
-        list(rows),
+        row_list,
     )
 
 
@@ -707,48 +807,92 @@ def seed_database(
     db_path: str | Path = DB_PATH,
     force_reset: bool = False,
 ) -> Dict[str, int]:
-    """Create and seed the SQLite database with 100 companies and 20 policies."""
+    """Create and seed the SQLite database with source-backed emissions data."""
     resolved_db_path = Path(db_path)
     resolved_db_path.parent.mkdir(parents=True, exist_ok=True)
 
     company_records = build_company_records()
+    emissions_source_records = build_emissions_source_records()
     emissions_records = build_emissions_records(company_records)
 
     with sqlite3.connect(resolved_db_path) as connection:
         _create_schema(connection, force_reset=force_reset)
 
         _upsert_records(
-            connection=connection,
-            table="Companies",
-            rows=company_records,
-            columns=["Ticker", "Company_Name", "Sector", "Market_Cap"],
+            connection,
+            "Companies",
+            company_records,
+            ["Ticker", "Company_Name", "Sector", "Market_Cap"],
         )
         _upsert_records(
-            connection=connection,
-            table="Emissions_Data",
-            rows=emissions_records,
-            columns=[
+            connection,
+            "Emissions_Sources",
+            emissions_source_records,
+            [
+                "Source_ID",
+                "Ticker",
+                "Reporting_Period",
+                "Coverage",
+                "Source_Name",
+                "Source_URL",
+                "Source_Type",
+                "Assurance",
+                "Notes",
+            ],
+        )
+        _upsert_records(
+            connection,
+            "Emissions_Data",
+            emissions_records,
+            [
                 "Ticker",
                 "Year",
                 "Scope_1_MTCO2e",
                 "Scope_2_MTCO2e",
                 "Scope_3_MTCO2e",
+                "Scope_3_Disclosed",
+                "Data_Status",
+                "Source_ID",
+                "Reporting_Period",
             ],
         )
         _upsert_records(
-            connection=connection,
-            table="Policies",
-            rows=POLICY_LIBRARY,
-            columns=[
+            connection,
+            "Policies",
+            POLICY_LIBRARY,
+            [
                 "Policy_ID",
                 "Name",
                 "Year",
                 "Category",
-                "Carbon_Tax_INR_Per_Ton",
-                "Green_Subsidy_INR_Cr",
+                "Modeled_Cost_Signal_INR_Per_Ton",
+                "Official_Subsidy_Outlay_INR_Cr",
                 "Target_Scope",
                 "Affected_Sectors",
                 "Applicability_Factor",
+                "Official_Source_Name",
+                "Official_Source_URL",
+                "Summary",
+                "Impact_Notes",
+                "Is_Modeled_Signal",
+            ],
+        )
+        _upsert_records(
+            connection,
+            "Facility_Locations",
+            FACILITY_LOCATIONS,
+            [
+                "Location_ID",
+                "Ticker",
+                "Facility_Name",
+                "City",
+                "State",
+                "Latitude",
+                "Longitude",
+                "Site_Type",
+                "Source_Name",
+                "Source_URL",
+                "Notes",
             ],
         )
         connection.execute(
@@ -765,6 +909,8 @@ def seed_database(
         "companies": len(company_records),
         "emissions_rows": len(emissions_records),
         "policies": len(POLICY_LIBRARY),
+        "emissions_sources": len(emissions_source_records),
+        "facilities": len(FACILITY_LOCATIONS),
         "db_path": str(resolved_db_path),
     }
 
@@ -792,6 +938,8 @@ def main() -> None:
         f'{summary["companies"]} companies,',
         f'{summary["emissions_rows"]} emissions rows,',
         f'{summary["policies"]} policies,',
+        f'{summary["emissions_sources"]} emissions sources,',
+        f'{summary["facilities"]} mapped facilities,',
         f'path={summary["db_path"]}',
     )
 

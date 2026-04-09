@@ -18,17 +18,42 @@ EXPECTED_EMISSIONS_COLUMNS = {
     "Scope_1_MTCO2e",
     "Scope_2_MTCO2e",
     "Scope_3_MTCO2e",
+    "Scope_3_Disclosed",
+    "Data_Status",
+    "Source_ID",
+    "Reporting_Period",
+}
+EXPECTED_SOURCE_COLUMNS = {
+    "Source_ID",
+    "Ticker",
+    "Reporting_Period",
+    "Coverage",
+    "Source_Name",
+    "Source_URL",
+    "Source_Type",
 }
 EXPECTED_POLICY_COLUMNS = {
     "Policy_ID",
     "Name",
     "Year",
     "Category",
-    "Carbon_Tax_INR_Per_Ton",
-    "Green_Subsidy_INR_Cr",
+    "Modeled_Cost_Signal_INR_Per_Ton",
+    "Official_Subsidy_Outlay_INR_Cr",
     "Target_Scope",
     "Affected_Sectors",
     "Applicability_Factor",
+    "Official_Source_Name",
+    "Official_Source_URL",
+}
+EXPECTED_FACILITY_COLUMNS = {
+    "Location_ID",
+    "Ticker",
+    "Facility_Name",
+    "City",
+    "State",
+    "Latitude",
+    "Longitude",
+    "Site_Type",
 }
 EXPECTED_COMPANY_COUNT = len(COMPANY_UNIVERSE)
 EXPECTED_POLICY_COUNT = len(POLICY_LIBRARY)
@@ -36,7 +61,6 @@ EXPECTED_SEED_VERSION = str(SEED_VERSION)
 
 
 def _table_exists(connection: sqlite3.Connection, table_name: str) -> bool:
-    """Return True when a table exists in the connected SQLite database."""
     row = connection.execute(
         """
         SELECT name
@@ -49,7 +73,6 @@ def _table_exists(connection: sqlite3.Connection, table_name: str) -> bool:
 
 
 def _table_columns(connection: sqlite3.Connection, table_name: str) -> Set[str]:
-    """Return the available columns for a SQLite table."""
     return {
         row[1]
         for row in connection.execute(f"PRAGMA table_info({table_name})").fetchall()
@@ -57,12 +80,10 @@ def _table_columns(connection: sqlite3.Connection, table_name: str) -> Set[str]:
 
 
 def _row_count(connection: sqlite3.Connection, table_name: str) -> int:
-    """Return row count for a table."""
     return int(connection.execute(f"SELECT COUNT(*) FROM {table_name}").fetchone()[0])
 
 
 def _metadata_value(connection: sqlite3.Connection, key: str) -> str | None:
-    """Return a metadata value if the table exists and the key is present."""
     if not _table_exists(connection, "Metadata"):
         return None
     row = connection.execute(
@@ -77,11 +98,14 @@ def _metadata_value(connection: sqlite3.Connection, key: str) -> str | None:
 
 
 def _schema_is_current(connection: sqlite3.Connection) -> bool:
-    """Validate that the database matches the emissions-enabled schema."""
-    if not all(
-        _table_exists(connection, table_name)
-        for table_name in ("Companies", "Emissions_Data", "Policies")
-    ):
+    required_tables = (
+        "Companies",
+        "Emissions_Data",
+        "Emissions_Sources",
+        "Policies",
+        "Facility_Locations",
+    )
+    if not all(_table_exists(connection, table_name) for table_name in required_tables):
         return False
 
     if not EXPECTED_COMPANY_COLUMNS.issubset(_table_columns(connection, "Companies")):
@@ -90,24 +114,29 @@ def _schema_is_current(connection: sqlite3.Connection) -> bool:
         _table_columns(connection, "Emissions_Data")
     ):
         return False
+    if not EXPECTED_SOURCE_COLUMNS.issubset(
+        _table_columns(connection, "Emissions_Sources")
+    ):
+        return False
     if not EXPECTED_POLICY_COLUMNS.issubset(_table_columns(connection, "Policies")):
         return False
-
-    company_count = _row_count(connection, "Companies")
-    policy_count = _row_count(connection, "Policies")
-    emissions_count = _row_count(connection, "Emissions_Data")
-    seed_version = _metadata_value(connection, "seed_version")
+    if not EXPECTED_FACILITY_COLUMNS.issubset(
+        _table_columns(connection, "Facility_Locations")
+    ):
+        return False
 
     return (
-        company_count >= EXPECTED_COMPANY_COUNT
-        and policy_count >= EXPECTED_POLICY_COUNT
-        and emissions_count >= EXPECTED_COMPANY_COUNT
-        and seed_version == EXPECTED_SEED_VERSION
+        _row_count(connection, "Companies") >= EXPECTED_COMPANY_COUNT
+        and _row_count(connection, "Policies") >= EXPECTED_POLICY_COUNT
+        and _metadata_value(connection, "seed_version") == EXPECTED_SEED_VERSION
     )
 
 
-def init_database(db_path: str = str(DB_PATH), force_reset: bool = False) -> Dict[str, int]:
-    """Ensure the database is seeded and compatible with the current app schema."""
+def init_database(
+    db_path: str = str(DB_PATH),
+    force_reset: bool = False,
+) -> Dict[str, int]:
+    """Ensure the database is seeded and aligned to the current schema."""
     resolved_db_path = Path(db_path)
     needs_seed = force_reset or not resolved_db_path.exists()
 
@@ -128,13 +157,14 @@ def init_database(db_path: str = str(DB_PATH), force_reset: bool = False) -> Dic
             "companies": _row_count(connection, "Companies"),
             "emissions_rows": _row_count(connection, "Emissions_Data"),
             "policies": _row_count(connection, "Policies"),
+            "emissions_sources": _row_count(connection, "Emissions_Sources"),
+            "facilities": _row_count(connection, "Facility_Locations"),
             "db_path": str(resolved_db_path),
         }
 
 
 @st.cache_data(ttl=CACHE_TTL_SECONDS, show_spinner=False)
 def get_companies_dataframe(db_path: str = str(DB_PATH)) -> pd.DataFrame:
-    """Return the seeded company universe."""
     with sqlite3.connect(db_path) as connection:
         return pd.read_sql_query(
             """
@@ -151,27 +181,7 @@ def get_companies_dataframe(db_path: str = str(DB_PATH)) -> pd.DataFrame:
 
 
 @st.cache_data(ttl=CACHE_TTL_SECONDS, show_spinner=False)
-def get_emissions_dataframe(db_path: str = str(DB_PATH)) -> pd.DataFrame:
-    """Return the full emissions time series."""
-    with sqlite3.connect(db_path) as connection:
-        return pd.read_sql_query(
-            """
-            SELECT
-                Ticker,
-                Year,
-                Scope_1_MTCO2e,
-                Scope_2_MTCO2e,
-                Scope_3_MTCO2e
-            FROM Emissions_Data
-            ORDER BY Year DESC, Ticker
-            """,
-            connection,
-        )
-
-
-@st.cache_data(ttl=CACHE_TTL_SECONDS, show_spinner=False)
 def get_available_emissions_years(db_path: str = str(DB_PATH)) -> list[int]:
-    """Return all distinct emissions reporting years in descending order."""
     with sqlite3.connect(db_path) as connection:
         rows = connection.execute(
             """
@@ -185,7 +195,6 @@ def get_available_emissions_years(db_path: str = str(DB_PATH)) -> list[int]:
 
 @st.cache_data(ttl=CACHE_TTL_SECONDS, show_spinner=False)
 def get_policies_dataframe(db_path: str = str(DB_PATH)) -> pd.DataFrame:
-    """Return the active climate policy library."""
     with sqlite3.connect(db_path) as connection:
         return pd.read_sql_query(
             """
@@ -194,13 +203,64 @@ def get_policies_dataframe(db_path: str = str(DB_PATH)) -> pd.DataFrame:
                 Name,
                 Year,
                 Category,
-                Carbon_Tax_INR_Per_Ton,
-                Green_Subsidy_INR_Cr,
+                Modeled_Cost_Signal_INR_Per_Ton,
+                Official_Subsidy_Outlay_INR_Cr,
                 Target_Scope,
                 Affected_Sectors,
-                Applicability_Factor
+                Applicability_Factor,
+                Official_Source_Name,
+                Official_Source_URL,
+                Summary,
+                Impact_Notes,
+                Is_Modeled_Signal
             FROM Policies
             ORDER BY Year DESC, Policy_ID
+            """,
+            connection,
+        )
+
+
+@st.cache_data(ttl=CACHE_TTL_SECONDS, show_spinner=False)
+def get_emissions_sources_dataframe(db_path: str = str(DB_PATH)) -> pd.DataFrame:
+    with sqlite3.connect(db_path) as connection:
+        return pd.read_sql_query(
+            """
+            SELECT
+                Source_ID,
+                Ticker,
+                Reporting_Period,
+                Coverage,
+                Source_Name,
+                Source_URL,
+                Source_Type,
+                Assurance,
+                Notes
+            FROM Emissions_Sources
+            ORDER BY Ticker, Reporting_Period DESC
+            """,
+            connection,
+        )
+
+
+@st.cache_data(ttl=CACHE_TTL_SECONDS, show_spinner=False)
+def get_facility_locations_dataframe(db_path: str = str(DB_PATH)) -> pd.DataFrame:
+    with sqlite3.connect(db_path) as connection:
+        return pd.read_sql_query(
+            """
+            SELECT
+                Location_ID,
+                Ticker,
+                Facility_Name,
+                City,
+                State,
+                Latitude,
+                Longitude,
+                Site_Type,
+                Source_Name,
+                Source_URL,
+                Notes
+            FROM Facility_Locations
+            ORDER BY Ticker, Facility_Name
             """,
             connection,
         )
@@ -211,7 +271,6 @@ def get_company_emissions_view(
     emissions_year: int,
     db_path: str = str(DB_PATH),
 ) -> pd.DataFrame:
-    """Return the company-emissions join for a single reporting year."""
     with sqlite3.connect(db_path) as connection:
         return pd.read_sql_query(
             """
@@ -223,10 +282,22 @@ def get_company_emissions_view(
                 e.Year,
                 e.Scope_1_MTCO2e,
                 e.Scope_2_MTCO2e,
-                e.Scope_3_MTCO2e
+                e.Scope_3_MTCO2e,
+                e.Scope_3_Disclosed,
+                e.Data_Status,
+                e.Source_ID,
+                e.Reporting_Period,
+                s.Source_Name,
+                s.Source_URL,
+                s.Source_Type,
+                s.Coverage,
+                s.Assurance,
+                s.Notes
             FROM Companies c
             INNER JOIN Emissions_Data e
                 ON c.Ticker = e.Ticker
+            LEFT JOIN Emissions_Sources s
+                ON e.Source_ID = s.Source_ID
             WHERE e.Year = ?
             ORDER BY c.Market_Cap DESC, c.Company_Name
             """,
