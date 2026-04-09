@@ -99,3 +99,49 @@ def build_policy_impact_matrix(projection_df: pd.DataFrame) -> go.Figure:
         zeroline=False,
     )
     return _apply_base_layout(figure, height=560)
+
+
+def build_active_policy_impact_chart(policy_impact_df: pd.DataFrame) -> go.Figure:
+    """Plot modeled five-year impact for each active policy."""
+    if policy_impact_df.empty:
+        return _apply_base_layout(go.Figure(), height=560)
+
+    ordered_df = policy_impact_df.sort_values(
+        "Five_Year_Impact_INR_Cr",
+        ascending=True,
+    ).copy()
+    ordered_df["Color"] = ordered_df["Direction"].map(
+        {"Headwind": "#b91c1c", "Tailwind": "#0f766e"}
+    )
+
+    figure = go.Figure(
+        go.Bar(
+            x=ordered_df["Five_Year_Impact_INR_Cr"],
+            y=ordered_df["Name"],
+            orientation="h",
+            marker=dict(color=ordered_df["Color"]),
+            customdata=ordered_df[
+                [
+                    "Direction",
+                    "Annual_Impact_INR_Cr",
+                    "Projected_Market_Cap_Impact_INR_Cr",
+                ]
+            ],
+            hovertemplate=(
+                "<b>%{y}</b><br>"
+                "Direction: %{customdata[0]}<br>"
+                "Five-Year Impact: %{x:,.0f} Cr<br>"
+                "Annual Impact: %{customdata[1]:,.0f} Cr<br>"
+                "Projected Market Cap Impact: %{customdata[2]:,.0f} Cr"
+                "<extra></extra>"
+            ),
+        )
+    )
+    figure.update_xaxes(
+        title="Five-Year Financial Impact (INR Cr)",
+        showgrid=False,
+        zeroline=False,
+    )
+    figure.update_yaxes(title=None, showgrid=False, zeroline=False)
+    figure.update_layout(showlegend=False)
+    return _apply_base_layout(figure, height=560)

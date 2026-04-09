@@ -8,7 +8,12 @@ import sqlite3
 from pathlib import Path
 from typing import Any, Dict, Iterable, List
 
-from climate_tracker.config import DB_PATH, DEFAULT_EMISSIONS_YEAR, SECTOR_MODEL_ASSUMPTIONS
+from climate_tracker.config import (
+    DB_PATH,
+    DEFAULT_EMISSIONS_YEAR,
+    SECTOR_MODEL_ASSUMPTIONS,
+    SEED_VERSION,
+)
 
 try:
     import yfinance as yf
@@ -349,6 +354,93 @@ POLICY_LIBRARY = [
     },
 ]
 
+COMPANY_EMISSIONS_OVERRIDES = {
+    "RELIANCE.NS": {
+        "scope1_range": (3_000_000, 4_500_000),
+        "scope2_range": (700_000, 1_250_000),
+        "scope3_range": (28_000_000, 42_000_000),
+        "missing_scope3_rate": 0.0,
+    },
+    "ONGC.NS": {
+        "scope1_range": (2_500_000, 3_800_000),
+        "scope2_range": (220_000, 520_000),
+        "scope3_range": (11_000_000, 20_000_000),
+        "missing_scope3_rate": 0.0,
+    },
+    "COALINDIA.NS": {
+        "scope1_range": (3_200_000, 4_800_000),
+        "scope2_range": (150_000, 380_000),
+        "scope3_range": (8_000_000, 15_000_000),
+        "missing_scope3_rate": 0.0,
+    },
+    "IOC.NS": {
+        "scope1_range": (1_900_000, 2_900_000),
+        "scope2_range": (180_000, 420_000),
+        "scope3_range": (9_000_000, 16_000_000),
+        "missing_scope3_rate": 0.0,
+    },
+    "BPCL.NS": {
+        "scope1_range": (1_200_000, 2_100_000),
+        "scope2_range": (140_000, 320_000),
+        "scope3_range": (6_000_000, 11_000_000),
+        "missing_scope3_rate": 0.0,
+    },
+    "GAIL.NS": {
+        "scope1_range": (850_000, 1_600_000),
+        "scope2_range": (90_000, 260_000),
+        "scope3_range": (4_500_000, 9_000_000),
+        "missing_scope3_rate": 0.0,
+    },
+    "MARUTI.NS": {
+        "scope1_range": (350_000, 650_000),
+        "scope2_range": (260_000, 520_000),
+        "scope3_range": (12_000_000, 24_000_000),
+        "missing_scope3_rate": 0.0,
+    },
+    "TATAMOTORS.NS": {
+        "scope1_range": (450_000, 850_000),
+        "scope2_range": (260_000, 620_000),
+        "scope3_range": (8_000_000, 18_000_000),
+        "missing_scope3_rate": 0.0,
+    },
+    "M&M.NS": {
+        "scope1_range": (280_000, 560_000),
+        "scope2_range": (200_000, 420_000),
+        "scope3_range": (6_000_000, 13_000_000),
+        "missing_scope3_rate": 0.0,
+    },
+    "EICHERMOT.NS": {
+        "scope1_range": (160_000, 320_000),
+        "scope2_range": (140_000, 320_000),
+        "scope3_range": (4_000_000, 9_000_000),
+        "missing_scope3_rate": 0.0,
+    },
+    "BAJAJ-AUTO.NS": {
+        "scope1_range": (180_000, 360_000),
+        "scope2_range": (130_000, 300_000),
+        "scope3_range": (4_500_000, 10_000_000),
+        "missing_scope3_rate": 0.0,
+    },
+    "HEROMOTOCO.NS": {
+        "scope1_range": (170_000, 300_000),
+        "scope2_range": (120_000, 260_000),
+        "scope3_range": (4_000_000, 8_500_000),
+        "missing_scope3_rate": 0.0,
+    },
+    "MOTHERSON.NS": {
+        "scope1_range": (250_000, 480_000),
+        "scope2_range": (180_000, 420_000),
+        "scope3_range": (5_000_000, 10_500_000),
+        "missing_scope3_rate": 0.0,
+    },
+    "MRF.NS": {
+        "scope1_range": (130_000, 260_000),
+        "scope2_range": (90_000, 180_000),
+        "scope3_range": (2_500_000, 6_000_000),
+        "missing_scope3_rate": 0.0,
+    },
+}
+
 
 def _stable_seed(*parts: object) -> int:
     """Create a stable integer seed for deterministic mock data generation."""
@@ -428,15 +520,22 @@ def _generate_latest_emissions(company: Dict[str, Any]) -> Dict[str, float | Non
     """Generate a sector-sensitive emissions profile for the latest year."""
     profile = SECTOR_MODEL_ASSUMPTIONS[company["Sector"]]
     rng = random.Random(_stable_seed(company["Ticker"], company["Sector"]))
-    size_scale = math.sqrt(max(float(company["Market_Cap"]), 50_000) / 50_000)
+    override = COMPANY_EMISSIONS_OVERRIDES.get(company["Ticker"])
+    if override is not None:
+        scope1 = rng.uniform(*override["scope1_range"])
+        scope2 = rng.uniform(*override["scope2_range"])
+        scope3 = rng.uniform(*override["scope3_range"])
+        missing_scope3_rate = float(override.get("missing_scope3_rate", 0.0))
+    else:
+        size_scale = math.sqrt(max(float(company["Market_Cap"]), 50_000) / 50_000)
+        scope1 = (
+            rng.uniform(*profile["scope1_base"]) * size_scale * rng.uniform(0.88, 1.18)
+        )
+        scope2 = scope1 * rng.uniform(*profile["scope2_multiplier"])
+        scope3 = (scope1 + scope2) * rng.uniform(*profile["scope3_multiplier"])
+        missing_scope3_rate = float(profile["missing_scope3_rate"])
 
-    scope1 = (
-        rng.uniform(*profile["scope1_base"]) * size_scale * rng.uniform(0.88, 1.18)
-    )
-    scope2 = scope1 * rng.uniform(*profile["scope2_multiplier"])
-    scope3 = (scope1 + scope2) * rng.uniform(*profile["scope3_multiplier"])
-
-    if rng.random() < profile["missing_scope3_rate"]:
+    if rng.random() < missing_scope3_rate:
         scope3_value: float | None = None
     else:
         scope3_value = round(scope3, 2)
@@ -517,6 +616,7 @@ def _create_schema(connection: sqlite3.Connection, force_reset: bool) -> None:
             DROP TABLE IF EXISTS Emissions_Data;
             DROP TABLE IF EXISTS Policies;
             DROP TABLE IF EXISTS Companies;
+            DROP TABLE IF EXISTS Metadata;
             """
         )
 
@@ -553,6 +653,11 @@ def _create_schema(connection: sqlite3.Connection, force_reset: bool) -> None:
                 CHECK (Target_Scope IN ('Scope 1', 'Scope 2', 'Scope 3', 'All')),
             Affected_Sectors TEXT NOT NULL,
             Applicability_Factor REAL NOT NULL DEFAULT 1.0
+        );
+
+        CREATE TABLE IF NOT EXISTS Metadata (
+            Key TEXT PRIMARY KEY,
+            Value TEXT NOT NULL
         );
 
         CREATE INDEX IF NOT EXISTS idx_company_sector ON Companies (Sector);
@@ -645,6 +750,14 @@ def seed_database(
                 "Affected_Sectors",
                 "Applicability_Factor",
             ],
+        )
+        connection.execute(
+            """
+            INSERT INTO Metadata (Key, Value)
+            VALUES ('seed_version', ?)
+            ON CONFLICT(Key) DO UPDATE SET Value = excluded.Value
+            """,
+            (str(SEED_VERSION),),
         )
         connection.commit()
 

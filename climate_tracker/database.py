@@ -7,7 +7,7 @@ from typing import Dict, Set
 import pandas as pd
 import streamlit as st
 
-from climate_tracker.config import CACHE_TTL_SECONDS, DB_PATH
+from climate_tracker.config import CACHE_TTL_SECONDS, DB_PATH, SEED_VERSION
 from seed_db import COMPANY_UNIVERSE, POLICY_LIBRARY, seed_database
 
 
@@ -32,6 +32,7 @@ EXPECTED_POLICY_COLUMNS = {
 }
 EXPECTED_COMPANY_COUNT = len(COMPANY_UNIVERSE)
 EXPECTED_POLICY_COUNT = len(POLICY_LIBRARY)
+EXPECTED_SEED_VERSION = str(SEED_VERSION)
 
 
 def _table_exists(connection: sqlite3.Connection, table_name: str) -> bool:
@@ -60,6 +61,21 @@ def _row_count(connection: sqlite3.Connection, table_name: str) -> int:
     return int(connection.execute(f"SELECT COUNT(*) FROM {table_name}").fetchone()[0])
 
 
+def _metadata_value(connection: sqlite3.Connection, key: str) -> str | None:
+    """Return a metadata value if the table exists and the key is present."""
+    if not _table_exists(connection, "Metadata"):
+        return None
+    row = connection.execute(
+        """
+        SELECT Value
+        FROM Metadata
+        WHERE Key = ?
+        """,
+        (key,),
+    ).fetchone()
+    return None if row is None else str(row[0])
+
+
 def _schema_is_current(connection: sqlite3.Connection) -> bool:
     """Validate that the database matches the emissions-enabled schema."""
     if not all(
@@ -80,11 +96,13 @@ def _schema_is_current(connection: sqlite3.Connection) -> bool:
     company_count = _row_count(connection, "Companies")
     policy_count = _row_count(connection, "Policies")
     emissions_count = _row_count(connection, "Emissions_Data")
+    seed_version = _metadata_value(connection, "seed_version")
 
     return (
         company_count >= EXPECTED_COMPANY_COUNT
         and policy_count >= EXPECTED_POLICY_COUNT
         and emissions_count >= EXPECTED_COMPANY_COUNT
+        and seed_version == EXPECTED_SEED_VERSION
     )
 
 
@@ -98,7 +116,12 @@ def init_database(db_path: str = str(DB_PATH), force_reset: bool = False) -> Dic
             needs_seed = not _schema_is_current(connection)
 
     if needs_seed:
-        return seed_database(db_path=resolved_db_path, force_reset=True)
+        seed_summary = seed_database(db_path=resolved_db_path, force_reset=True)
+        try:
+            st.cache_data.clear()
+        except Exception:
+            pass
+        return seed_summary
 
     with sqlite3.connect(resolved_db_path) as connection:
         return {

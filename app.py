@@ -9,6 +9,7 @@ import streamlit as st
 from climate_tracker.analytics import (
     apply_company_filters,
     apply_policy_filters,
+    build_active_policy_impact_summary,
     build_policy_impact_table,
     build_sector_risk_summary,
     build_top_emitters_frame,
@@ -17,6 +18,7 @@ from climate_tracker.analytics import (
     summarize_active_policy_mix,
 )
 from climate_tracker.charts import (
+    build_active_policy_impact_chart,
     build_emissions_ledger_chart,
     build_policy_impact_matrix,
 )
@@ -25,6 +27,7 @@ from climate_tracker.config import (
     DEFAULT_EMISSIONS_YEAR,
     DEFAULT_SHADOW_CARBON_PRICE,
     POLICY_CATEGORY_ORDER,
+    POLICY_DESCRIPTIONS,
 )
 from climate_tracker.database import (
     get_available_emissions_years,
@@ -37,8 +40,8 @@ from climate_tracker.database import (
 PAGE_TITLE = "Indian Climate Policy Impact on Equity Valuations"
 PAGE_CREDIT = "A project by Samarth Raman"
 PAGE_DESCRIPTION = (
-    "Stress-test India's large-cap equity universe against Scope 1, 2, and 3 "
-    "emissions, carbon pricing, and supportive climate-policy incentives."
+    "Stress-test India's listed large-cap universe against policy risk, Scope 1-2-3 "
+    "emissions, and projected five-year valuation sensitivity."
 )
 TARGET_SCOPE_OPTIONS = ["Scope 1", "Scope 2", "Scope 3", "All"]
 PLOTLY_CONFIG = {"displayModeBar": False, "responsive": True}
@@ -52,7 +55,7 @@ st.set_page_config(
 
 
 def inject_custom_css() -> None:
-    """Apply a sleek, minimal premium-SaaS visual system."""
+    """Apply a cleaner, more premium visual system."""
     st.markdown(
         """
         <style>
@@ -62,8 +65,7 @@ def inject_custom_css() -> None:
             }
 
             .stApp {
-                background:
-                    linear-gradient(180deg, #f5f7f6 0%, #eef2f1 100%);
+                background: linear-gradient(180deg, #f7f8f7 0%, #eef2f1 100%);
                 color: #0f172a;
             }
 
@@ -72,18 +74,18 @@ def inject_custom_css() -> None:
             }
 
             .block-container {
-                padding-top: 1.75rem;
+                padding-top: 1.6rem;
                 padding-bottom: 2rem;
-                max-width: 92rem;
+                max-width: 94rem;
             }
 
             [data-testid="stSidebar"] {
-                background: rgba(255, 255, 255, 0.96);
+                background: rgba(255, 255, 255, 0.97);
                 border-right: 1px solid rgba(15, 23, 42, 0.06);
             }
 
             [data-testid="stMetric"] {
-                background: rgba(255, 255, 255, 0.92);
+                background: rgba(255, 255, 255, 0.94);
                 border: 1px solid rgba(15, 23, 42, 0.06);
                 padding: 0.9rem 1rem;
                 border-radius: 18px;
@@ -91,46 +93,47 @@ def inject_custom_css() -> None:
             }
 
             .page-header {
-                padding: 0.1rem 0 1.2rem;
+                padding: 0.15rem 0 1rem;
                 margin-bottom: 1rem;
                 border-bottom: 1px solid rgba(15, 23, 42, 0.08);
             }
 
             .page-title {
                 margin: 0;
-                font-size: 2.45rem;
-                line-height: 1.05;
+                font-size: 2.5rem;
+                line-height: 1.04;
                 font-weight: 700;
                 letter-spacing: -0.03em;
                 color: #0f172a;
             }
 
             .page-credit {
-                margin: 0.35rem 0 0;
-                color: #64748b;
+                margin: 0.3rem 0 0;
+                color: #6b7280;
                 font-size: 0.96rem;
                 font-weight: 500;
             }
 
             .page-description {
-                margin: 0.75rem 0 0;
-                max-width: 58rem;
+                margin: 0.7rem 0 0;
+                max-width: 60rem;
                 color: #475569;
                 font-size: 1rem;
                 line-height: 1.55;
             }
 
             .info-card {
-                background: rgba(255, 255, 255, 0.92);
+                background: rgba(255, 255, 255, 0.94);
                 border: 1px solid rgba(15, 23, 42, 0.06);
                 border-radius: 18px;
                 padding: 1rem 1.05rem;
                 box-shadow: 0 10px 24px rgba(15, 23, 42, 0.04);
+                height: 100%;
             }
 
             .info-label {
                 color: #64748b;
-                font-size: 0.76rem;
+                font-size: 0.74rem;
                 font-weight: 700;
                 letter-spacing: 0.08em;
                 text-transform: uppercase;
@@ -139,7 +142,7 @@ def inject_custom_css() -> None:
 
             .info-title {
                 color: #0f172a;
-                font-size: 1.08rem;
+                font-size: 1.05rem;
                 font-weight: 700;
                 margin-bottom: 0.35rem;
             }
@@ -151,13 +154,31 @@ def inject_custom_css() -> None:
                 margin: 0;
             }
 
+            .howto-card {
+                background: rgba(255, 255, 255, 0.94);
+                border: 1px solid rgba(15, 23, 42, 0.06);
+                border-radius: 18px;
+                padding: 1rem 1.05rem;
+                min-height: 176px;
+                box-shadow: 0 10px 24px rgba(15, 23, 42, 0.04);
+            }
+
+            .howto-step {
+                color: #0f766e;
+                font-size: 0.8rem;
+                font-weight: 700;
+                letter-spacing: 0.08em;
+                text-transform: uppercase;
+                margin-bottom: 0.35rem;
+            }
+
             .stTabs [data-baseweb="tab-list"] {
                 gap: 0.55rem;
                 margin-top: 0.2rem;
             }
 
             .stTabs [data-baseweb="tab"] {
-                background: rgba(255, 255, 255, 0.88);
+                background: rgba(255, 255, 255, 0.9);
                 border: 1px solid rgba(15, 23, 42, 0.06);
                 border-radius: 999px;
                 padding: 0.55rem 0.95rem;
@@ -180,8 +201,13 @@ def format_inr_cr(value: float) -> str:
     return f"Rs {value:,.0f} Cr"
 
 
+def format_signed_inr_cr(value: float) -> str:
+    """Format a signed number in INR crore."""
+    return f"{value:+,.0f} Cr"
+
+
 def format_mtco2e(value: float) -> str:
-    """Format emissions in million tonnes of CO2 equivalent."""
+    """Format emissions in million tonnes."""
     return f"{value / 1_000_000:,.2f} MtCO2e"
 
 
@@ -215,7 +241,7 @@ def finalize_plotly_figure(figure):
 
 
 def render_plotly_chart(figure, key: str) -> None:
-    """Safely render a Plotly figure without exposing runtime tracebacks."""
+    """Safely render a Plotly figure."""
     try:
         st.plotly_chart(
             finalize_plotly_figure(figure),
@@ -228,16 +254,16 @@ def render_plotly_chart(figure, key: str) -> None:
 
 
 def render_header(universe_count: int, active_policy_count: int) -> None:
-    """Render the page title, credit line, and compact context summary."""
+    """Render the app header."""
     st.markdown(
         f"""
         <div class="page-header">
             <h1 class="page-title">{PAGE_TITLE}</h1>
             <p class="page-credit">{PAGE_CREDIT}</p>
             <p class="page-description">
-                {PAGE_DESCRIPTION}
-                Snapshot date: {date.today().isoformat()} | Universe in view:
-                {universe_count} companies | Active policy set: {active_policy_count}
+                {PAGE_DESCRIPTION} Snapshot date: {date.today().isoformat()} |
+                Universe in view: {universe_count} companies | Active policies:
+                {active_policy_count}
             </p>
         </div>
         """,
@@ -246,12 +272,11 @@ def render_header(universe_count: int, active_policy_count: int) -> None:
 
 
 def build_simulator_display_frame(simulator_df: pd.DataFrame) -> pd.DataFrame:
-    """Prepare a lean, presentation-ready simulator table."""
+    """Prepare a cleaner simulator table."""
     display_df = simulator_df.copy()
     display_df["Scope 3 Status"] = display_df["Scope_3_Estimated"].map(
         {True: "Estimated", False: "Reported"}
     )
-
     display_df = display_df.rename(
         columns={
             "Company_Name": "Company",
@@ -270,7 +295,6 @@ def build_simulator_display_frame(simulator_df: pd.DataFrame) -> pd.DataFrame:
             "Triggered_Policy_Count": "Triggered Policies",
         }
     )
-
     return display_df[
         [
             "Company",
@@ -309,8 +333,149 @@ def simulator_column_config() -> dict[str, st.column_config.Column]:
     }
 
 
+def build_policy_impact_display_frame(policy_impact_df: pd.DataFrame) -> pd.DataFrame:
+    """Rename policy impact columns for display."""
+    if policy_impact_df.empty:
+        return policy_impact_df
+
+    return policy_impact_df.rename(
+        columns={
+            "Name": "Policy",
+            "Target_Scope": "Target Scope",
+            "Affected_Sectors": "Affected Sectors",
+            "Eligible_Companies": "Eligible Companies",
+            "Target_Emissions_MTCO2e": "Target Emissions",
+            "Annual_Impact_INR_Cr": "Annual Impact (INR Cr)",
+            "Five_Year_Impact_INR_Cr": "Five-Year Impact (INR Cr)",
+            "Projected_Market_Cap_Impact_INR_Cr": "Market Cap Impact (INR Cr)",
+        }
+    )
+
+
+def render_policy_explainers(
+    active_policies_df: pd.DataFrame,
+    policy_impact_df: pd.DataFrame,
+) -> None:
+    """Render plain-English descriptions for the active policies."""
+    if active_policies_df.empty:
+        st.info("No policies are active in the current scenario.")
+        return
+
+    impact_lookup = {
+        int(row["Policy_ID"]): row for _, row in policy_impact_df.iterrows()
+    }
+
+    for _, policy_row in active_policies_df.sort_values(
+        ["Category", "Year", "Policy_ID"],
+        ascending=[True, False, True],
+    ).iterrows():
+        policy_id = int(policy_row["Policy_ID"])
+        name = str(policy_row["Name"])
+        policy_copy = POLICY_DESCRIPTIONS.get(
+            name,
+            {
+                "brief": "A climate policy used in the current scenario.",
+                "impact": "Its effect is estimated through the model's emissions and valuation engine.",
+            },
+        )
+        impact_row = impact_lookup.get(policy_id, {})
+        with st.expander(f"{name} ({int(policy_row['Year'])})", expanded=False):
+            st.markdown(f"**What it is:** {policy_copy['brief']}")
+            st.markdown(f"**Modeled impact:** {policy_copy['impact']}")
+            details_left, details_mid, details_right = st.columns(3)
+            details_left.metric(
+                "Annual Effect",
+                format_signed_inr_cr(float(impact_row.get("Annual_Impact_INR_Cr", 0.0))),
+                delta=str(impact_row.get("Direction", "Neutral")),
+            )
+            details_mid.metric(
+                "Five-Year Effect",
+                format_signed_inr_cr(
+                    float(impact_row.get("Five_Year_Impact_INR_Cr", 0.0))
+                ),
+                delta=f'{int(impact_row.get("Eligible_Companies", 0))} companies',
+            )
+            details_right.metric(
+                "Market Cap Effect",
+                format_signed_inr_cr(
+                    float(impact_row.get("Projected_Market_Cap_Impact_INR_Cr", 0.0))
+                ),
+                delta=str(policy_row["Target_Scope"]),
+            )
+            st.caption(
+                f"Category: {policy_row['Category']} | "
+                f"Affected sectors: {policy_row['Affected_Sectors']}"
+            )
+
+
+def render_how_to_use() -> None:
+    """Render the usage guide."""
+    howto_columns = st.columns(3, gap="large")
+    howto_columns[0].markdown(
+        """
+        <div class="howto-card">
+            <div class="howto-step">1. Set The Scenario</div>
+            <div class="info-title">Use the sidebar filters first</div>
+            <p class="info-copy">
+                Choose the emissions year, sector, active policy categories, target
+                scopes, and shadow carbon price. The whole dashboard updates from
+                those assumptions.
+            </p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    howto_columns[1].markdown(
+        """
+        <div class="howto-card">
+            <div class="howto-step">2. Read The Risk</div>
+            <div class="info-title">Start with emissions and liability</div>
+            <p class="info-copy">
+                The ledger shows who emits the most, the simulator shows who is most
+                exposed financially, and the matrix helps spot large emitters with
+                disproportionate valuation risk.
+            </p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    howto_columns[2].markdown(
+        """
+        <div class="howto-card">
+            <div class="howto-step">3. Interpret Carefully</div>
+            <div class="info-title">Use the numbers directionally</div>
+            <p class="info-copy">
+                The emissions data is a BRSR-style proxy dataset, not audited company
+                disclosure. Scope 3 values are either modeled directly or estimated
+                using sector multipliers when disclosure is missing.
+            </p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    st.markdown("### Reading The Outputs")
+    st.markdown(
+        """
+        - `Annual Carbon Liability` is the near-term modeled cost burden from active policies plus the shadow carbon price.
+        - `Five-Year Impact` rolls that annual effect forward over the projection horizon and nets supportive subsidies.
+        - `Market Cap Hit (%)` is an implied valuation sensitivity derived from the projected EBITDA shock by sector.
+        - `Tailwind` in the policy views means the modeled effect is supportive rather than punitive.
+        - `Scope 3 Estimated` means the app used a sector fallback because a proxy reported value was not available.
+        """
+    )
+
+    st.markdown("### Why Reliance Looked Too High Before")
+    st.info(
+        "The earlier mock generator scaled Scope 3 too aggressively for very large "
+        "energy and auto names. This version uses tighter sector multipliers plus "
+        "company-level overrides for obvious heavy emitters, so the numbers are more "
+        "directionally realistic."
+    )
+
+
 def main() -> None:
-    """Render the emissions-led Indian climate policy application."""
+    """Render the Indian climate-policy equity valuation app."""
     inject_custom_css()
 
     try:
@@ -397,12 +562,7 @@ def main() -> None:
         & policies_df["Target_Scope"].isin(selected_target_scopes)
     ].copy()
     policy_pool_names = policy_pool_df["Name"].tolist()
-
-    sync_multiselect_state(
-        "active_policy_names",
-        policy_pool_names,
-        policy_pool_names,
-    )
+    sync_multiselect_state("active_policy_names", policy_pool_names, policy_pool_names)
 
     with st.sidebar:
         active_policy_names = st.multiselect(
@@ -435,6 +595,10 @@ def main() -> None:
         simulator_df = build_policy_impact_table(projection_df)
         sector_summary_df = build_sector_risk_summary(projection_df)
         policy_mix_df = summarize_active_policy_mix(active_policies_df)
+        policy_impact_df = build_active_policy_impact_summary(
+            filtered_company_emissions_df,
+            active_policies_df,
+        )
     except Exception:
         st.error("The financial projection engine could not complete this scenario.")
         st.info("Try adjusting the filters or reseeding the database.")
@@ -477,25 +641,33 @@ def main() -> None:
     if active_policies_df.empty and shadow_carbon_price == 0:
         st.info(
             "No active policies and no shadow carbon price are currently applied, "
-            "so the simulator represents a neutral baseline."
+            "so the simulator is showing a neutral baseline."
         )
 
-    emissions_tab, simulator_tab, matrix_tab = st.tabs(
+    (
+        emissions_tab,
+        simulator_tab,
+        matrix_tab,
+        policies_tab,
+        help_tab,
+    ) = st.tabs(
         [
             "Emissions Ledger",
             "Financial Shock Simulator",
             "Policy Impact Matrix",
+            "Active Policies",
+            "How To Use",
         ]
     )
 
     with emissions_tab:
-        left_column, right_column = st.columns([2.15, 1.0], gap="large")
+        left_column, right_column = st.columns([2.0, 1.05], gap="large")
 
         with left_column:
             st.markdown("### Scope 1-2-3 Emissions Ledger")
             st.caption(
-                "Stacked emissions breakdown for the 20 heaviest emitters in the "
-                "visible universe."
+                "The chart below highlights the 20 heaviest emitters in the visible "
+                "universe and shows how their emissions split across Scope 1, 2, and 3."
             )
             render_plotly_chart(
                 build_emissions_ledger_chart(top_emitters_df),
@@ -506,36 +678,42 @@ def main() -> None:
             st.markdown(
                 """
                 <div class="info-card">
-                    <div class="info-label">Policy Mix</div>
-                    <div class="info-title">Scenario Coverage</div>
+                    <div class="info-label">Methodology</div>
+                    <div class="info-title">Why the numbers now look more realistic</div>
                     <p class="info-copy">
-                        The active policy stack below shows the balance of carbon
-                        pricing pressure and supportive subsidy pools used in the
-                        current scenario.
+                        This version uses tighter sector multipliers and company-level
+                        overrides for obvious heavy emitters such as Reliance, ONGC,
+                        Coal India, and major auto OEMs. Scope 3 is still a proxy, but
+                        it is no longer scaled as aggressively for very large companies.
                     </p>
                 </div>
                 """,
                 unsafe_allow_html=True,
             )
-            st.dataframe(
-                policy_mix_df.rename(
-                    columns={
-                        "Carbon_Tax_INR_Per_Ton": "Carbon Tax (INR/ton)",
-                        "Green_Subsidy_INR_Cr": "Green Subsidy (INR Cr)",
-                    }
-                ),
-                use_container_width=True,
-                hide_index=True,
-                column_config={
-                    "Policies": st.column_config.NumberColumn(format="%d"),
-                    "Carbon Tax (INR/ton)": st.column_config.NumberColumn(
-                        format="%.0f"
+            st.markdown("<div style='height:0.8rem;'></div>", unsafe_allow_html=True)
+
+            if policy_mix_df.empty:
+                st.info("No active policies are selected.")
+            else:
+                st.dataframe(
+                    policy_mix_df.rename(
+                        columns={
+                            "Carbon_Tax_INR_Per_Ton": "Carbon Tax (INR/ton)",
+                            "Green_Subsidy_INR_Cr": "Green Subsidy (INR Cr)",
+                        }
                     ),
-                    "Green Subsidy (INR Cr)": st.column_config.NumberColumn(
-                        format="%.0f"
-                    ),
-                },
-            )
+                    use_container_width=True,
+                    hide_index=True,
+                    column_config={
+                        "Policies": st.column_config.NumberColumn(format="%d"),
+                        "Carbon Tax (INR/ton)": st.column_config.NumberColumn(
+                            format="%.0f"
+                        ),
+                        "Green Subsidy (INR Cr)": st.column_config.NumberColumn(
+                            format="%.0f"
+                        ),
+                    },
+                )
 
         st.markdown("### Top Emitters Snapshot")
         st.dataframe(
@@ -570,8 +748,8 @@ def main() -> None:
     with simulator_tab:
         st.markdown("### Carbon Liability Shock Table")
         st.caption(
-            "A clean company-level view of annual liability, five-year impact, and "
-            "projected market-cap sensitivity under the active scenario."
+            "A company-level view of annual liability, five-year net impact, and "
+            "implied market-cap sensitivity under the current scenario."
         )
         st.dataframe(
             build_simulator_display_frame(simulator_df),
@@ -581,13 +759,13 @@ def main() -> None:
         )
 
     with matrix_tab:
-        matrix_left, matrix_right = st.columns([2.15, 1.0], gap="large")
+        matrix_left, matrix_right = st.columns([2.05, 1.0], gap="large")
 
         with matrix_left:
             st.markdown("### Emissions vs Financial Impact")
             st.caption(
-                "Bubble size reflects market cap. Higher points indicate larger "
-                "projected five-year INR impact."
+                "Bubble size reflects market cap. Higher points imply larger modeled "
+                "five-year financial stress under the selected policies."
             )
             render_plotly_chart(
                 build_policy_impact_matrix(projection_df),
@@ -601,13 +779,15 @@ def main() -> None:
                     <div class="info-label">Sector Lens</div>
                     <div class="info-title">Average Risk By Sector</div>
                     <p class="info-copy">
-                        A compact sector roll-up of emissions, annual carbon
-                        liability, and average market-cap hit under the live scenario.
+                        Use this table to compare where emissions, annual liability,
+                        and average valuation sensitivity are clustering in the
+                        currently selected universe.
                     </p>
                 </div>
                 """,
                 unsafe_allow_html=True,
             )
+            st.markdown("<div style='height:0.8rem;'></div>", unsafe_allow_html=True)
             st.dataframe(
                 sector_summary_df.rename(
                     columns={
@@ -631,6 +811,69 @@ def main() -> None:
                     ),
                 },
             )
+
+    with policies_tab:
+        policies_left, policies_right = st.columns([1.7, 1.1], gap="large")
+
+        with policies_left:
+            st.markdown("### Active Policy Impact")
+            st.caption(
+                "Each bar shows the stand-alone modeled five-year effect of a single "
+                "active policy on the visible company universe."
+            )
+            render_plotly_chart(
+                build_active_policy_impact_chart(policy_impact_df),
+                key="active_policy_impact_chart",
+            )
+
+        with policies_right:
+            st.markdown(
+                """
+                <div class="info-card">
+                    <div class="info-label">Interpretation</div>
+                    <div class="info-title">Headwind vs Tailwind</div>
+                    <p class="info-copy">
+                        Positive values are modeled headwinds, meaning they add cost or
+                        valuation pressure. Negative values are modeled tailwinds,
+                        meaning subsidies or transition support dominate.
+                    </p>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+            st.markdown("<div style='height:0.8rem;'></div>", unsafe_allow_html=True)
+            if policy_impact_df.empty:
+                st.info("No active policies are selected.")
+            else:
+                st.dataframe(
+                    build_policy_impact_display_frame(policy_impact_df)[
+                        [
+                            "Policy",
+                            "Direction",
+                            "Eligible Companies",
+                            "Annual Impact (INR Cr)",
+                            "Five-Year Impact (INR Cr)",
+                        ]
+                    ],
+                    use_container_width=True,
+                    hide_index=True,
+                    column_config={
+                        "Eligible Companies": st.column_config.NumberColumn(format="%d"),
+                        "Annual Impact (INR Cr)": st.column_config.NumberColumn(
+                            format="%.0f"
+                        ),
+                        "Five-Year Impact (INR Cr)": st.column_config.NumberColumn(
+                            format="%.0f"
+                        ),
+                    },
+                )
+
+        st.markdown("### Brief Notes On Each Active Policy")
+        render_policy_explainers(active_policies_df, policy_impact_df)
+
+    with help_tab:
+        st.markdown("### How To Use This Website")
+        render_how_to_use()
 
 
 if __name__ == "__main__":

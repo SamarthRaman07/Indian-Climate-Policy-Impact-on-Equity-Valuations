@@ -446,3 +446,99 @@ def summarize_active_policy_mix(active_policies_df: pd.DataFrame) -> pd.DataFram
         .sort_values("Policies", ascending=False)
         .reset_index(drop=True)
     )
+
+
+@st.cache_data(ttl=CACHE_TTL_SECONDS, show_spinner=False)
+def build_active_policy_impact_summary(
+    company_emissions_df: pd.DataFrame,
+    active_policies_df: pd.DataFrame,
+) -> pd.DataFrame:
+    """Estimate stand-alone company coverage and financial impact for each policy."""
+    empty_columns = [
+        "Policy_ID",
+        "Name",
+        "Category",
+        "Year",
+        "Target_Scope",
+        "Affected_Sectors",
+        "Eligible_Companies",
+        "Target_Emissions_MTCO2e",
+        "Annual_Impact_INR_Cr",
+        "Five_Year_Impact_INR_Cr",
+        "Projected_Market_Cap_Impact_INR_Cr",
+        "Direction",
+    ]
+    if active_policies_df.empty or company_emissions_df.empty:
+        return pd.DataFrame(columns=empty_columns)
+
+    base_model = EmissionsValuationModel(
+        policies_df=active_policies_df.head(0),
+        shadow_carbon_price=0,
+    )
+    prepared_df = base_model._prepare_company_frame(company_emissions_df)
+    policy_summaries = []
+
+    for _, policy_row in active_policies_df.sort_values(
+        ["Category", "Year", "Policy_ID"],
+        ascending=[True, False, True],
+    ).iterrows():
+        eligibility_mask = prepared_df["Sector"].map(
+            lambda sector: base_model._policy_applies_to_sector(policy_row, sector)
+        )
+        eligible_df = prepared_df[eligibility_mask].copy()
+        target_emissions = (
+            eligible_df.apply(
+                lambda row: base_model._target_scope_emissions(
+                    row,
+                    str(policy_row["Target_Scope"]),
+                ),
+                axis=1,
+            ).sum()
+            if not eligible_df.empty
+            else 0.0
+        )
+
+        single_policy_df = pd.DataFrame([policy_row.to_dict()])
+        single_policy_projection = EmissionsValuationModel(
+            policies_df=single_policy_df,
+            shadow_carbon_price=0,
+        ).evaluate(company_emissions_df)
+
+        annual_policy_cost = (
+            single_policy_projection["Annual_Carbon_Liability_INR_Cr"].sum()
+            - (
+                single_policy_projection["Green_Subsidy_Boost_INR_Cr"].sum()
+                / PROJECTION_HORIZON_YEARS
+            )
+        )
+        five_year_impact = single_policy_projection[
+            "Projected_Five_Year_Financial_Impact_INR_Cr"
+        ].sum()
+        market_cap_impact = single_policy_projection[
+            "Projected_Market_Cap_Impact_INR_Cr"
+        ].sum()
+
+        policy_summaries.append(
+            {
+                "Policy_ID": int(policy_row["Policy_ID"]),
+                "Name": str(policy_row["Name"]),
+                "Category": str(policy_row["Category"]),
+                "Year": int(policy_row["Year"]),
+                "Target_Scope": str(policy_row["Target_Scope"]),
+                "Affected_Sectors": str(policy_row["Affected_Sectors"]),
+                "Eligible_Companies": int(eligible_df["Ticker"].nunique()),
+                "Target_Emissions_MTCO2e": float(target_emissions),
+                "Annual_Impact_INR_Cr": round(float(annual_policy_cost), 2),
+                "Five_Year_Impact_INR_Cr": round(float(five_year_impact), 2),
+                "Projected_Market_Cap_Impact_INR_Cr": round(
+                    float(market_cap_impact),
+                    2,
+                ),
+                "Direction": "Headwind" if five_year_impact >= 0 else "Tailwind",
+            }
+        )
+
+    return pd.DataFrame(policy_summaries).sort_values(
+        ["Five_Year_Impact_INR_Cr", "Annual_Impact_INR_Cr"],
+        ascending=[False, False],
+    ).reset_index(drop=True)

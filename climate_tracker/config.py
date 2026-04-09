@@ -10,6 +10,7 @@ APP_SUBTITLE = (
 BASE_DIR = Path(__file__).resolve().parent.parent
 DB_PATH = BASE_DIR / "climate_policy_tracker.db"
 CACHE_TTL_SECONDS = 3600
+SEED_VERSION = 2
 DEFAULT_EMISSIONS_YEAR = 2024
 DEFAULT_SHADOW_CARBON_PRICE = 1_500
 PROJECTION_HORIZON_YEARS = 5
@@ -46,12 +47,94 @@ SECTOR_COLORS = {
     "Communication Services": "#db2777",
 }
 POLICY_CATEGORY_ORDER = ["Regulatory", "Transition", "Financial"]
+POLICY_DESCRIPTIONS = {
+    "PAT Scheme Cycle VII": {
+        "brief": "Extends India's energy-efficiency trading mechanism for large industrial and power-sector installations.",
+        "impact": "Raises direct compliance pressure on Scope 1-heavy cement, steel, refinery, and utility assets, pushing up decarbonization capex and operating costs.",
+    },
+    "Carbon Credit Trading Scheme 2023": {
+        "brief": "India's emerging market-based carbon framework that prices emissions across covered sectors.",
+        "impact": "Creates a broad carbon-cost headwind for high emitters while rewarding firms that reduce emissions intensity faster than peers.",
+    },
+    "EU CBAM Exposure Buffer": {
+        "brief": "A proxy for export-exposed Indian manufacturers facing carbon border costs in overseas markets.",
+        "impact": "Hits materials and industrial exporters through higher embedded-carbon costs and weaker export competitiveness.",
+    },
+    "Methane Abatement and Flaring Guidelines": {
+        "brief": "Tightens methane, leak, and flaring control requirements for upstream and refining-linked energy companies.",
+        "impact": "Adds operational compliance costs but also improves efficiency for firms that invest early in abatement systems.",
+    },
+    "BRSR Core and Climate Assurance Mandate": {
+        "brief": "Pushes listed companies toward more audited and decision-useful sustainability disclosures.",
+        "impact": "Increases reporting and assurance costs, while improving transparency and reducing valuation uncertainty for better-prepared issuers.",
+    },
+    "Extended Producer Responsibility Tightening": {
+        "brief": "Strengthens producer accountability for lifecycle waste, packaging, and downstream product footprints.",
+        "impact": "Primarily pressures Scope 3-heavy consumer and healthcare names through packaging redesign, recycling, and procurement changes.",
+    },
+    "Renewable Purchase Obligation Trajectory": {
+        "brief": "Extends renewable sourcing requirements for utilities and large power consumers.",
+        "impact": "Supports renewable developers and lowers long-run electricity-related emissions, but can raise near-term procurement obligations for laggards.",
+    },
+    "Green Open Access Rules": {
+        "brief": "Improves the ability of large users to procure renewable power directly.",
+        "impact": "Benefits electricity-intensive corporates by improving access to cheaper cleaner power and lowering Scope 2 exposure over time.",
+    },
+    "National Green Hydrogen Mission": {
+        "brief": "Supports domestic production and adoption of green hydrogen across hard-to-abate sectors.",
+        "impact": "Creates medium-term upside for energy, industrial, and materials names positioned for hydrogen-linked capex and offtake.",
+    },
+    "ACC Battery PLI Scheme": {
+        "brief": "Production-linked support for advanced chemistry cell manufacturing in India.",
+        "impact": "Favors auto, utility, and industrial companies building battery supply chains and can lower future electrification costs.",
+    },
+    "FAME-II and EV Bus Support": {
+        "brief": "Supports electric mobility adoption through subsidies and transport electrification incentives.",
+        "impact": "Benefits vehicle OEMs and transport enablers exposed to EV adoption, particularly via Scope 3 demand-side transition tailwinds.",
+    },
+    "Biofuel Blending Acceleration": {
+        "brief": "Accelerates blending targets for cleaner fuels across transport and energy use cases.",
+        "impact": "Supports transition-ready energy and transport players while forcing fossil-heavy value chains to adjust sourcing and logistics.",
+    },
+    "Renewable Energy Storage Obligation": {
+        "brief": "Adds storage-linked compliance requirements alongside renewable procurement.",
+        "impact": "Supports utilities and industrial suppliers investing in grid flexibility while increasing capex needs for slower adopters.",
+    },
+    "Offshore Wind VGF Scheme": {
+        "brief": "Viability-gap support intended to crowd in offshore wind capacity development.",
+        "impact": "Creates targeted upside for utilities, EPC players, and capital goods firms exposed to offshore build-out.",
+    },
+    "National Solar Rooftop Programme": {
+        "brief": "Expands distributed solar adoption through rooftop incentives and ecosystem support.",
+        "impact": "Reduces long-run Scope 2 exposure for commercial users and benefits firms positioned in distributed energy supply chains.",
+    },
+    "Green Steel Public Procurement Pilot": {
+        "brief": "Uses government procurement demand to improve the economics of low-carbon steel production.",
+        "impact": "Supports early green-steel producers and industrial suppliers that can decarbonize blast-furnace and process emissions faster.",
+    },
+    "Green Credit Programme": {
+        "brief": "Creates incentive mechanisms for measurable environmental actions beyond pure carbon compliance.",
+        "impact": "Offers modest support to corporates able to monetize verifiable environmental projects, especially those with strong transition plans.",
+    },
+    "Sustainable Aviation Fuel Roadmap": {
+        "brief": "Pushes transport and fuel suppliers toward cleaner aviation fuel supply chains.",
+        "impact": "Adds compliance pressure to aviation-linked operators and fuel suppliers while supporting firms positioned for SAF production and blending.",
+    },
+    "Green Ammonia Incentive Scheme": {
+        "brief": "Promotes green ammonia production for industrial and export-linked use cases.",
+        "impact": "Supports energy and materials companies that can pivot to lower-carbon feedstocks and capture emerging clean-export demand.",
+    },
+    "RBI Green Deposits and Climate Lending Push": {
+        "brief": "Encourages banks and lenders to mobilize capital toward greener assets and projects.",
+        "impact": "Supports financing flows into utilities, energy transition, and real assets while gradually penalizing dirtier balance-sheet exposures.",
+    },
+}
 
 SECTOR_MODEL_ASSUMPTIONS = {
     "Energy": {
         "scope1_base": (700_000, 1_800_000),
         "scope2_multiplier": (0.08, 0.22),
-        "scope3_multiplier": (5.0, 12.0),
+        "scope3_multiplier": (2.5, 6.5),
         "missing_scope3_rate": 0.08,
         "grid_pass_through_factor": 0.60,
         "supply_chain_factor": 0.18,
@@ -91,7 +174,7 @@ SECTOR_MODEL_ASSUMPTIONS = {
     "Automobiles": {
         "scope1_base": (120_000, 360_000),
         "scope2_multiplier": (0.40, 0.95),
-        "scope3_multiplier": (14.00, 34.00),
+        "scope3_multiplier": (8.00, 18.00),
         "missing_scope3_rate": 0.10,
         "grid_pass_through_factor": 0.38,
         "supply_chain_factor": 0.24,
